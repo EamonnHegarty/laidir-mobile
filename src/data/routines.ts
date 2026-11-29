@@ -56,6 +56,32 @@ export function routinesRepo({ db, clock, newId }: Deps) {
     return routine;
   }
 
+  /**
+   * Rewrites sort_order for `docs` (one group, in their current order) so `orderedIds` come first,
+   * in that order, then the rest as they were. Gaps of SORT_GAP; saves only the ones that changed.
+   */
+  async function writeOrder<T extends Routine | RoutineFolder>(
+    tx: Db,
+    docs: readonly T[],
+    orderedIds: readonly string[],
+  ) {
+    const byId = new Map(docs.map((d) => [d.id, d]));
+    const listed = orderedIds.filter((id) => byId.has(id));
+    const rest = docs.filter((d) => !listed.includes(d.id)).map((d) => d.id);
+    let sortOrder = SORT_GAP;
+    for (const id of [...listed, ...rest]) {
+      const doc = byId.get(id)!;
+      if (doc.sort_order !== sortOrder) {
+        await writeEntity(tx, {
+          ...doc,
+          sort_order: sortOrder,
+          updated_at: nextUpdatedAt(clock, doc.updated_at),
+        });
+      }
+      sortOrder += SORT_GAP;
+    }
+  }
+
   return {
     // ---- folders ----
 
@@ -191,21 +217,20 @@ export function routinesRepo({ db, clock, newId }: Deps) {
             folderId === undefined ? [] : [folderId],
           ),
         );
-        const byId = new Map(routines.map((r) => [r.id, r]));
-        const listed = orderedIds.filter((id) => byId.has(id));
-        const rest = routines.filter((r) => !listed.includes(r.id)).map((r) => r.id);
-        let sortOrder = SORT_GAP;
-        for (const id of [...listed, ...rest]) {
-          const routine = byId.get(id)!;
-          if (routine.sort_order !== sortOrder) {
-            await writeEntity(tx, {
-              ...routine,
-              sort_order: sortOrder,
-              updated_at: nextUpdatedAt(clock, routine.updated_at),
-            });
-          }
-          sortOrder += SORT_GAP;
-        }
+        await writeOrder(tx, routines, orderedIds);
+      });
+    },
+
+    /**
+     * Puts the programs in the given order (top to bottom on the Programs page), the same way as
+     * `reorder`: fresh gaps, only moved programs are saved, unknown ids ignored.
+     */
+    async reorderFolders(orderedIds: readonly string[]): Promise<void> {
+      await db.transaction(async (tx) => {
+        const folders = parseDocs<RoutineFolder>(
+          await tx.all(`SELECT doc FROM routine_folders WHERE deleted_at IS NULL ${ORDER}`),
+        );
+        await writeOrder(tx, folders, orderedIds);
       });
     },
 

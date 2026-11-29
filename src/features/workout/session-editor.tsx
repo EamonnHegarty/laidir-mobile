@@ -1,16 +1,15 @@
 import { useState } from "react";
 import { Keyboard, Pressable, StyleSheet, View } from "react-native";
-// Gesture Handler's ScrollView coordinates with the swipe-to-delete rows, so a quick flick
-// scrolls the page instead of being caught by a row.
-import { ScrollView } from "react-native-gesture-handler";
 
-import { ReorderList, setCount } from "@/components/reorder-list";
+// The drag list's scroll view coordinates through Gesture Handler with the swipe-to-delete rows,
+// so a quick flick scrolls the page instead of being caught by a row.
+import { DragList, DragScroll, occurrenceKeys, useDragHandle } from "@/components/drag-list";
 import { DashedButton, IconAction, Pill } from "@/components/glas";
 import { Icon } from "@/components/icon";
 import { Field, Label } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { describeExercise } from "@/data/catalogue";
-import type { Exercise, Routine, WorkoutExercise } from "@/data/contract";
+import type { Exercise, Routine, Tracking, WorkoutExercise } from "@/data/contract";
 import type { Settings } from "@/data/settings";
 import type { LoggedSet } from "@/data/workouts";
 import { formatSet } from "@/lib/format-set";
@@ -66,31 +65,10 @@ export type SessionEditorProps = {
 
 /**
  * The body of the in-progress workout: name, the Workout's notes, exercises with their sets, add
- * exercises, discard. Tap an exercise's name for its details; long-press it (or use its ⋮ menu) to
- * drag the exercises into a new order. Every exercise stays open.
+ * exercises, discard. Tap an exercise's name for its details; hold it and drag to move the
+ * exercise (the cards fold to their names while you drag). Every exercise stays open otherwise.
  */
-export function SessionEditor(props: SessionEditorProps) {
-  const [reordering, setReordering] = useState(false);
-  if (reordering) {
-    return (
-      <ReorderList
-        items={props.exercises.map((exercise, index) => ({
-          key: `${exercise.exercise_id}-${index}`,
-          name: describeExercise(
-            exercise.exercise_id,
-            props.customExercises.get(exercise.exercise_id),
-          ).name,
-          detail: setCount(exercise.sets.length),
-        }))}
-        onMove={(from, to) => props.onExercises((cur) => moveExercise(cur, from, to))}
-        onDone={() => setReordering(false)}
-      />
-    );
-  }
-  return <SessionBody {...props} onReorder={() => setReordering(true)} />;
-}
-
-function SessionBody({
+export function SessionEditor({
   name,
   exercises,
   onName,
@@ -108,8 +86,7 @@ function SessionBody({
   onWorkoutNotes,
   live = true,
   header,
-  onReorder,
-}: SessionEditorProps & { onReorder: () => void }) {
+}: SessionEditorProps) {
   const theme = useTheme();
   const [restFor, setRestFor] = useState<number | null>(null);
   const [menuFor, setMenuFor] = useState<number | null>(null);
@@ -131,10 +108,28 @@ function SessionBody({
   const editingRest = editing && restFor !== null ? restOf(editing, restFor) : undefined;
   const menuExercise = menuFor === null ? undefined : exercises[menuFor];
   const noteExercise = noteFor === null ? undefined : exercises[noteFor];
+  const keys = occurrenceKeys(exercises.map((e) => e.exercise_id));
+
+  const toggle = (
+    index: number,
+    setIndex: number,
+    tracking: Tracking,
+    hint: ReturnType<typeof setHints>[number] | undefined,
+    rest: number,
+  ) => {
+    // Ticking a set means you're done typing it.
+    Keyboard.dismiss();
+    const completing = !exercises[index]?.sets[setIndex]?.completed;
+    onExercises((cur) => toggleComplete(cur, index, setIndex, hint, tracking));
+    if (completing && live) {
+      tapConfirm();
+      restTimer.start(rest);
+    }
+  };
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
+    <DragScroll
+      contentStyle={styles.content}
       // Taps on buttons keep the keyboard (kg → reps stays quick); scrolling closes it.
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
@@ -183,122 +178,91 @@ function SessionBody({
         </Pressable>
       ) : null}
 
-      {exercises.map((exercise, index) => {
-        const info = describeExercise(
-          exercise.exercise_id,
-          customExercises.get(exercise.exercise_id),
-        );
-        const template = templateFor(routine, exercise, index);
-        const last = previous.get(exercise.exercise_id) ?? [];
-        const hints = setHints(exercise.sets, last, template);
-        const rest = restOf(exercise, index).seconds;
-
-        return (
-          <View
-            key={`${exercise.exercise_id}-${index}`}
-            style={[styles.card, { backgroundColor: theme.backgroundElement }]}
-          >
-            <View style={styles.cardHeader}>
-              <Pressable
-                style={({ pressed }) => [styles.flex, pressed && { opacity: 0.6 }]}
-                onPress={
-                  onShowExercise
-                    ? () => {
-                        Keyboard.dismiss();
-                        onShowExercise(exercise.exercise_id);
-                      }
-                    : undefined
-                }
-                accessibilityRole={onShowExercise ? "button" : "header"}
-                onLongPress={exercises.length > 1 ? onReorder : undefined}
-                accessibilityHint={onShowExercise ? "Opens history, records and charts" : undefined}
-              >
-                <Label size="heading" style={{ color: theme.tint }}>
-                  {info.name}
-                </Label>
-              </Pressable>
-              {onExerciseRest ? (
-                <Pill
-                  icon="timer"
-                  label={restLabel(rest)}
-                  onPress={() => setRestFor(index)}
-                  accessibilityLabel={`Rest timer for ${info.name}: ${restLabel(rest)}`}
+      <DragList
+        data={exercises}
+        keyOf={(_exercise, index) => keys[index]!}
+        gap={Spacing.three}
+        onMove={(from, to) => onExercises((cur) => moveExercise(cur, from, to))}
+        renderItem={(exercise, index) => {
+          const info = describeExercise(
+            exercise.exercise_id,
+            customExercises.get(exercise.exercise_id),
+          );
+          const template = templateFor(routine, exercise, index);
+          const last = previous.get(exercise.exercise_id) ?? [];
+          const hints = setHints(exercise.sets, last, template);
+          const rest = restOf(exercise, index).seconds;
+          return (
+            <ExerciseCard
+              name={info.name}
+              rest={onExerciseRest ? restLabel(rest) : undefined}
+              onShow={
+                onShowExercise
+                  ? () => {
+                      Keyboard.dismiss();
+                      onShowExercise(exercise.exercise_id);
+                    }
+                  : undefined
+              }
+              onRest={() => setRestFor(index)}
+              onMenu={() => {
+                Keyboard.dismiss();
+                setMenuFor(index);
+              }}
+            >
+              {exercise.notes ? (
+                <NoteBox
+                  text={exercise.notes}
+                  label={`Note for ${info.name}`}
+                  onEdit={() => {
+                    Keyboard.dismiss();
+                    setNoteFor(index);
+                  }}
+                  onDelete={() => onExercises((cur) => setNote(cur, index, ""))}
                 />
               ) : null}
-              <IconAction
-                icon="more_vert"
-                label={`More for ${info.name}`}
-                size={22}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setMenuFor(index);
-                }}
-              />
-            </View>
 
-            {exercise.notes ? (
-              <NoteBox
-                text={exercise.notes}
-                label={`Note for ${info.name}`}
-                onEdit={() => {
-                  Keyboard.dismiss();
-                  setNoteFor(index);
-                }}
-                onDelete={() => onExercises((cur) => setNote(cur, index, ""))}
-              />
-            ) : null}
+              <LogSetHeader tracking={info.tracking} units={settings} />
 
-            <LogSetHeader tracking={info.tracking} units={settings} />
-
-            {exercise.sets.map((set, setIndex) => {
-              const lastSet = last[setIndex];
-              return (
-                <LogSetRow
-                  key={setIndex}
-                  number={setIndex + 1}
-                  set={set}
-                  tracking={info.tracking}
-                  hint={hints[setIndex] ?? {}}
-                  previous={lastSet ? formatSet(lastSet, info.tracking, settings) : undefined}
-                  units={settings}
-                  exerciseName={info.name}
-                  onChange={(changes) =>
-                    onExercises((cur) =>
-                      updateSet(cur, index, setIndex, changes, { fillBelow: live }),
-                    )
-                  }
-                  onRemove={() => onExercises((cur) => removeSet(cur, index, setIndex))}
-                  onToggle={() => {
-                    // Ticking a set means you're done typing it.
-                    Keyboard.dismiss();
-                    const completing = !set.completed;
-                    onExercises((cur) =>
-                      toggleComplete(cur, index, setIndex, hints[setIndex], info.tracking),
-                    );
-                    if (completing && live) {
-                      tapConfirm();
-                      restTimer.start(rest);
+              {exercise.sets.map((set, setIndex) => {
+                const lastSet = last[setIndex];
+                return (
+                  <LogSetRow
+                    key={setIndex}
+                    number={setIndex + 1}
+                    set={set}
+                    tracking={info.tracking}
+                    hint={hints[setIndex] ?? {}}
+                    previous={lastSet ? formatSet(lastSet, info.tracking, settings) : undefined}
+                    units={settings}
+                    exerciseName={info.name}
+                    onChange={(changes) =>
+                      onExercises((cur) =>
+                        updateSet(cur, index, setIndex, changes, { fillBelow: live }),
+                      )
                     }
-                  }}
-                />
-              );
-            })}
-            {exercise.sets.length < MAX_SETS ? (
-              <Pressable
-                onPress={() => onExercises((cur) => addSet(cur, index))}
-                accessibilityRole="button"
-                accessibilityLabel={`Add set to ${info.name}`}
-                style={({ pressed }) => [styles.addSet, pressed && { opacity: 0.5 }]}
-              >
-                <Icon name="add" size={18} color={theme.tint} />
-                <Label tone="tint" size="small">
-                  Add set
-                </Label>
-              </Pressable>
-            ) : null}
-          </View>
-        );
-      })}
+                    onRemove={() => onExercises((cur) => removeSet(cur, index, setIndex))}
+                    onToggle={() => toggle(index, setIndex, info.tracking, hints[setIndex], rest)}
+                  />
+                );
+              })}
+              {exercise.sets.length < MAX_SETS ? (
+                <Pressable
+                  onPress={() => onExercises((cur) => addSet(cur, index))}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add set to ${info.name}`}
+                  style={({ pressed }) => [styles.addSet, pressed && { opacity: 0.5 }]}
+                >
+                  <Icon name="add" size={18} color={theme.tint} />
+                  <Label tone="tint" size="small">
+                    Add set
+                  </Label>
+                </Pressable>
+              ) : null}
+            </ExerciseCard>
+          );
+        }}
+      />
 
       {exercises.length < MAX_EXERCISES ? (
         <DashedButton title="Add exercises" onPress={onAddExercises} />
@@ -365,9 +329,6 @@ function SessionBody({
                   },
                 ]
               : []),
-            ...(exercises.length > 1
-              ? [{ label: "Reorder exercises", icon: "swap_vert" as const, onPress: onReorder }]
-              : []),
             {
               label: "Remove exercise",
               icon: "delete",
@@ -377,7 +338,67 @@ function SessionBody({
           ]}
         />
       ) : null}
-    </ScrollView>
+    </DragScroll>
+  );
+}
+
+/**
+ * One exercise: its name (tap for details, hold to drag), rest timer and ⋮ menu, then `children`
+ * (note and sets), which fold away while any exercise is being dragged.
+ */
+function ExerciseCard({
+  name,
+  rest,
+  onShow,
+  onRest,
+  onMenu,
+  children,
+}: {
+  name: string;
+  /** The rest timer's label, when the card has a rest timer button. */
+  rest?: string;
+  onShow?: () => void;
+  onRest: () => void;
+  onMenu: () => void;
+  children: React.ReactNode;
+}) {
+  const theme = useTheme();
+  const { collapsed, ref, handle } = useDragHandle();
+  return (
+    <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
+      <View ref={ref} style={styles.cardHeader} collapsable={false}>
+        {collapsed ? <Icon name="drag_indicator" size={20} /> : null}
+        <Pressable
+          style={({ pressed }) => [styles.flex, pressed && { opacity: 0.6 }]}
+          onPress={onShow}
+          accessibilityRole={onShow ? "button" : "header"}
+          accessibilityHint={
+            onShow ? "Opens history, records and charts. Hold and drag to move." : undefined
+          }
+          {...handle}
+        >
+          <Label
+            size="heading"
+            numberOfLines={collapsed ? 1 : undefined}
+            style={{ color: theme.tint }}
+          >
+            {name}
+          </Label>
+        </Pressable>
+        {rest !== undefined && !collapsed ? (
+          <Pill
+            icon="timer"
+            label={rest}
+            onPress={onRest}
+            accessibilityLabel={`Rest timer for ${name}: ${rest}`}
+          />
+        ) : null}
+        {collapsed ? null : (
+          <IconAction icon="more_vert" label={`More for ${name}`} size={22} onPress={onMenu} />
+        )}
+      </View>
+      {collapsed ? null : children}
+    </View>
   );
 }
 

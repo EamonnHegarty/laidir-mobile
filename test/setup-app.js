@@ -1,14 +1,26 @@
 /* global jest */
-// Reanimated's native worklets runtime doesn't load in Jest. The drag list is the only user, so tests
-// get a plain FlatList with the same API (dragging itself isn't unit tested).
+// Reanimated's native worklets runtime doesn't load in Jest. Tests get a plain ScrollView and
+// FlatList with the same API (dragging itself isn't unit tested).
 jest.mock("react-native-reorderable-list", () => {
-  const { FlatList } = require("react-native");
-  const ReorderableList = ({ onReorder: _onReorder, ...props }) => {
-    const React = require("react");
-    return React.createElement(FlatList, props);
+  const React = require("react");
+  const { FlatList, ScrollView } = require("react-native");
+  const strip = ({ onReorder: _r, onDragEnd: _e, onDragStart: _s, onIndexChange: _i, ...props }) =>
+    props;
+  const ReorderableList = (props) => React.createElement(FlatList, strip(props));
+  const ScrollViewContainer = React.forwardRef(function ScrollViewContainer(props, ref) {
+    return React.createElement(ScrollView, { ...props, ref });
+  });
+  return {
+    __esModule: true,
+    default: ReorderableList,
+    NestedReorderableList: ReorderableList,
+    ScrollViewContainer,
+    useReorderableDrag: () => () => {},
   };
-  return { __esModule: true, default: ReorderableList, useReorderableDrag: () => () => {} };
 });
+jest.mock("react-native-worklets", () => ({
+  scheduleOnRN: (fn, ...args) => fn(...args),
+}));
 
 // The swipe-to-delete wrapper needs Reanimated's native runtime; tests render the row on its own.
 jest.mock("react-native-gesture-handler/ReanimatedSwipeable", () => ({

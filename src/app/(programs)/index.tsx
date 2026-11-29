@@ -4,19 +4,20 @@ import {
   Alert,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
 } from "react-native";
 
 import { Card, DashedButton, IconAction, PageHeader, Pill, PillRow } from "@/components/glas";
+import { DragList, DragScroll, useDragHandle } from "@/components/drag-list";
 import { Icon } from "@/components/icon";
 import { ReorderList } from "@/components/reorder-list";
 import { Button, EmptyState, Label, Screen } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { describeExercise } from "@/data/catalogue";
 import type { Exercise, Routine, RoutineFolder, Timestamp, Workout } from "@/data/contract";
+import type { RoutineGroup } from "@/data/routines";
 import { useLiveQuery, useRepositories } from "@/data/database-provider";
 import { useMoveWorkout } from "@/features/routines/use-move-workout";
 import { formatHours, formatTotalWeight } from "@/features/stats/format";
@@ -36,7 +37,7 @@ type Group = { folder?: RoutineFolder; title: string; routines: Routine[] };
 
 /**
  * Programs, the home tab: resume or start a workout, then each Program as a collapsible group of
- * Workout cards, two to a row.
+ * Workout cards, two to a row. Hold a Program's name and drag to move it up or down.
  */
 export default function ProgramsScreen() {
   const router = useRouter();
@@ -54,6 +55,9 @@ export default function ProgramsScreen() {
     title: string;
     routines: Routine[];
   } | null>(null);
+  // Programs in the order just dragged, shown until the database's order changes (to this one,
+  // once saved, or anything a sync brings in). `base` is the saved order at the time of the drag.
+  const [dragged, setDragged] = useState<{ ids: string[]; base: string } | null>(null);
   const query = useLiveQuery(async (r) => {
     const [grouped, custom, lastDone, active, latest, settings] = await Promise.all([
       r.routines.listGrouped(),
@@ -78,6 +82,9 @@ export default function ProgramsScreen() {
       settings,
     };
   }, []);
+
+  const savedOrder = query.data?.grouped.folders.map((g) => g.folder.id).join(",") ?? "";
+  const folderOrder = dragged && dragged.base === savedOrder ? dragged.ids : null;
 
   const openActive = () => router.navigate("/active");
   const start = (routine?: Routine) => void startSession(repos, openActive, routine);
@@ -144,30 +151,83 @@ export default function ProgramsScreen() {
   }
   if (!query.data) return <Screen>{header}</Screen>;
   const { grouped, custom, lastDone, active, justFinished, settings } = query.data;
-  const groups: Group[] = [
-    ...grouped.folders.map((g) => ({
-      folder: g.folder,
-      title: g.folder.name,
-      routines: g.routines,
-    })),
-    ...(grouped.unfiled.length > 0
-      ? [
-          {
-            title: grouped.folders.length > 0 ? "Other workouts" : "My workouts",
-            routines: grouped.unfiled,
-          },
-        ]
-      : []),
-  ];
+  const programs: Group[] = inOrder(grouped.folders, folderOrder).map((g) => ({
+    folder: g.folder,
+    title: g.folder.name,
+    routines: g.routines,
+  }));
+  const unfiled: Group | null =
+    grouped.unfiled.length > 0
+      ? {
+          title: grouped.folders.length > 0 ? "Other workouts" : "My workouts",
+          routines: grouped.unfiled,
+        }
+      : null;
   const nextUp = nextUpByFolder(grouped.folders, lastDone);
-  const empty = groups.length === 0;
+  const empty = programs.length === 0 && !unfiled;
   const cardWidth = (width - Spacing.three * 2 - GAP) / 2;
+  const moveProgram = (from: number, to: number) => {
+    const ids = programs.map((g) => g.folder!.id);
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved!);
+    setDragged({ ids, base: savedOrder });
+    void repos.routines.reorderFolders(ids);
+  };
+
+  const renderGroup = (group: Group, drag?: DragHandle) => {
+    const key = group.folder?.id ?? "unfiled";
+    const open = !collapsed.has(key);
+    return (
+      <GroupView
+        group={group}
+        open={open}
+        drag={drag}
+        onToggle={() => toggle(key)}
+        onAdd={group.folder ? () => newRoutine(group.folder!.id) : undefined}
+        onEdit={group.folder ? () => editFolder(group.folder!.id) : undefined}
+      >
+        {group.routines.length === 0 ? (
+          <Label tone="secondary" size="small">
+            No workouts in this program yet. Tap + to add one.
+          </Label>
+        ) : (
+          <View style={styles.grid}>
+            {group.routines.map((routine) => (
+              <WorkoutCard
+                key={routine.id}
+                routine={routine}
+                custom={custom}
+                lastDone={lastDone.get(routine.id)}
+                nextUp={nextUp.has(routine.id)}
+                width={cardWidth}
+                onPress={() =>
+                  router.push({ pathname: "/routines/[id]", params: { id: routine.id } })
+                }
+                onStart={() => start(routine)}
+                onMore={() => setMenuFor(routine)}
+                onReorder={
+                  group.routines.length > 1
+                    ? () =>
+                        setReordering({
+                          folderId: group.folder?.id,
+                          title: group.title,
+                          routines: group.routines,
+                        })
+                    : undefined
+                }
+              />
+            ))}
+          </View>
+        )}
+      </GroupView>
+    );
+  };
 
   return (
     <Screen>
       {header}
-      <ScrollView
-        contentContainerStyle={styles.content}
+      <DragScroll
+        contentStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
         {active ? (
@@ -211,80 +271,20 @@ export default function ProgramsScreen() {
             <Button title="New workout" tone="plain" onPress={() => newRoutine()} />
           </View>
         ) : (
-          groups.map((group) => {
-            const key = group.folder?.id ?? "unfiled";
-            const open = !collapsed.has(key);
-            return (
-              <View key={key} style={styles.group}>
-                <View style={styles.groupHeader}>
-                  <Pressable
-                    onPress={() => toggle(key)}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: open }}
-                    accessibilityLabel={`${group.title}, ${group.routines.length} workouts`}
-                    style={styles.groupTitle}
-                  >
-                    <Icon name={open ? "expand_more" : "chevron_right"} size={22} />
-                    <Label size="heading" numberOfLines={1} style={styles.shrink}>
-                      {group.title}
-                    </Label>
-                    <Pill label={String(group.routines.length)} />
-                  </Pressable>
-                  {group.folder ? (
-                    <>
-                      <IconAction
-                        icon="add"
-                        label={`Add a workout to ${group.title}`}
-                        onPress={() => newRoutine(group.folder!.id)}
-                      />
-                      <IconAction
-                        icon="more_horiz"
-                        label={`Edit ${group.title}`}
-                        onPress={() => editFolder(group.folder!.id)}
-                      />
-                    </>
-                  ) : null}
-                </View>
-                {open ? (
-                  group.routines.length === 0 ? (
-                    <Label tone="secondary" size="small">
-                      No workouts in this program yet. Tap + to add one.
-                    </Label>
-                  ) : (
-                    <View style={styles.grid}>
-                      {group.routines.map((routine) => (
-                        <WorkoutCard
-                          key={routine.id}
-                          routine={routine}
-                          custom={custom}
-                          lastDone={lastDone.get(routine.id)}
-                          nextUp={nextUp.has(routine.id)}
-                          width={cardWidth}
-                          onPress={() =>
-                            router.push({ pathname: "/routines/[id]", params: { id: routine.id } })
-                          }
-                          onStart={() => start(routine)}
-                          onMore={() => setMenuFor(routine)}
-                          onReorder={
-                            group.routines.length > 1
-                              ? () =>
-                                  setReordering({
-                                    folderId: group.folder?.id,
-                                    title: group.title,
-                                    routines: group.routines,
-                                  })
-                              : undefined
-                          }
-                        />
-                      ))}
-                    </View>
-                  )
-                ) : null}
-              </View>
-            );
-          })
+          <>
+            <DragList
+              data={programs}
+              keyOf={(group) => group.folder!.id}
+              gap={Spacing.three}
+              onMove={moveProgram}
+              renderItem={(group) => (
+                <DraggableGroup>{(drag) => renderGroup(group, drag)}</DraggableGroup>
+              )}
+            />
+            {unfiled ? renderGroup(unfiled) : null}
+          </>
         )}
-      </ScrollView>
+      </DragScroll>
       {menuFor ? (
         <ExerciseMenu
           title={menuFor.name}
@@ -310,6 +310,77 @@ export default function ProgramsScreen() {
       {mover.sheet}
       {mover.toast}
     </Screen>
+  );
+}
+
+type DragHandle = ReturnType<typeof useDragHandle>;
+
+/** Programs in `order` (ids just dragged into place); any not listed keep their place after them. */
+function inOrder(groups: readonly RoutineGroup[], order: readonly string[] | null): RoutineGroup[] {
+  if (!order) return [...groups];
+  const rank = new Map(order.map((id, i) => [id, i]));
+  return [...groups].sort(
+    (a, b) => (rank.get(a.folder.id) ?? order.length) - (rank.get(b.folder.id) ?? order.length),
+  );
+}
+
+/** Gives a Program's group its drag handle (only inside the DragList). */
+function DraggableGroup({ children }: { children: (drag: DragHandle) => React.ReactNode }) {
+  return children(useDragHandle());
+}
+
+/**
+ * One Program (or the unfiled workouts): a header to fold it, + and ⋯ for a Program, then its
+ * workouts. With `drag`, holding the name drags the Program; while dragging, only headers show.
+ */
+function GroupView({
+  group,
+  open,
+  drag,
+  onToggle,
+  onAdd,
+  onEdit,
+  children,
+}: {
+  group: Group;
+  open: boolean;
+  drag?: DragHandle;
+  onToggle: () => void;
+  onAdd?: () => void;
+  onEdit?: () => void;
+  children: React.ReactNode;
+}) {
+  const dragging = drag?.collapsed ?? false;
+  return (
+    <View style={styles.group}>
+      <View ref={drag?.ref} style={styles.groupHeader} collapsable={false}>
+        <Pressable
+          onPress={onToggle}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`${group.title}, ${group.routines.length} workouts`}
+          accessibilityHint={drag ? "Hold and drag to move this program" : undefined}
+          style={styles.groupTitle}
+          {...drag?.handle}
+        >
+          <Icon
+            name={dragging ? "drag_indicator" : open ? "expand_more" : "chevron_right"}
+            size={22}
+          />
+          <Label size="heading" numberOfLines={1} style={styles.shrink}>
+            {group.title}
+          </Label>
+          <Pill label={String(group.routines.length)} />
+        </Pressable>
+        {onAdd && !dragging ? (
+          <IconAction icon="add" label={`Add a workout to ${group.title}`} onPress={onAdd} />
+        ) : null}
+        {onEdit && !dragging ? (
+          <IconAction icon="more_horiz" label={`Edit ${group.title}`} onPress={onEdit} />
+        ) : null}
+      </View>
+      {open && !dragging ? children : null}
+    </View>
   );
 }
 
