@@ -187,4 +187,23 @@ describe("reorder", () => {
     expect((await repos.routines.get(lowerA!.id))!.updated_at).toBe(lowerA!.updated_at);
     expect((await repos.routines.get(lowerB!.id))!.updated_at > lowerB!.updated_at).toBe(true);
   });
+
+  it("puts programs in the given order and only saves the ones that moved", async () => {
+    const { db, repos } = await setup();
+    const ppl = await repos.routines.createFolder("Push/Pull/Legs");
+    const upperLower = await repos.routines.createFolder("Upper/Lower");
+    const fullBody = await repos.routines.createFolder("Full body");
+    await repos.routines.reorderFolders([ppl.id, fullBody.id, upperLower.id]);
+
+    const folders = await repos.routines.listFolders();
+    expect(folders.map((f) => [f.name, f.sort_order])).toEqual([
+      ["Push/Pull/Legs", 1000],
+      ["Full body", 2000],
+      ["Upper/Lower", 3000],
+    ]);
+    // Push/Pull/Legs was already at 1000: not rewritten, so it doesn't sync again.
+    expect(folders[0]!.updated_at).toBe(ppl.updated_at);
+    expect(folders[1]!.updated_at > fullBody.updated_at).toBe(true);
+    expect(await storedProblems(db)).toEqual([]);
+  });
 });

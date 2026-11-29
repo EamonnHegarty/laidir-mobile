@@ -37,6 +37,7 @@ export function NoteBox({
       dragOffsetFromRight={-24}
       dragOffsetFromLeft={10_000}
       onSwipeableOpen={onDelete}
+      containerStyle={styles.spaced}
       renderRightActions={(_progress, translation) => (
         <SwipeDeleteAction translation={translation} />
       )}
@@ -69,6 +70,8 @@ export function NoteBox({
 const SWIPE_TO_DELETE = 96;
 
 const styles = StyleSheet.create({
+  // A little room between the note and the title or sets around it.
+  spaced: { marginVertical: Spacing.one },
   box: {
     flexDirection: "row",
     alignItems: "flex-start",

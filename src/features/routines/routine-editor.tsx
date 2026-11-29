@@ -1,9 +1,9 @@
-import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { CommitField } from "@/components/commit-field";
+import { DragList, DragScroll, occurrenceKeys, useDragHandle } from "@/components/drag-list";
+import { Icon } from "@/components/icon";
 import { TimerField } from "@/components/timer-field";
-import { ReorderList, setCount } from "@/components/reorder-list";
 import { Button, Chip, ChipGrid, Field, IconButton, Label } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { describeExercise } from "@/data/catalogue";
@@ -54,25 +54,10 @@ export function RoutineEditor({
   onAddExercises,
   problem,
 }: Props) {
-  const [reordering, setReordering] = useState(false);
-  if (reordering) {
-    return (
-      <ReorderList
-        items={draft.exercises.map((exercise, index) => ({
-          key: `${exercise.exercise_id}-${index}`,
-          name: describeExercise(exercise.exercise_id, customExercises.get(exercise.exercise_id))
-            .name,
-          detail: setCount(exercise.sets.length),
-        }))}
-        onMove={(from, to) => onChange(moveExercise(draft, from, to))}
-        onDone={() => setReordering(false)}
-      />
-    );
-  }
-
+  const keys = occurrenceKeys(draft.exercises.map((e) => e.exercise_id));
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
+    <DragScroll
+      contentStyle={styles.content}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
@@ -117,28 +102,32 @@ export function RoutineEditor({
         </View>
       ) : null}
 
-      {draft.exercises.map((exercise, index) => {
-        const info = describeExercise(
-          exercise.exercise_id,
-          customExercises.get(exercise.exercise_id),
-        );
-        return (
-          <ExerciseCard
-            key={`${exercise.exercise_id}-${index}`}
-            name={info.name}
-            tracking={info.tracking}
-            sets={exercise.sets}
-            restSeconds={exercise.rest_seconds}
-            units={units}
-            onReorder={draft.exercises.length > 1 ? () => setReordering(true) : undefined}
-            onRemove={() => onChange(removeExercise(draft, index))}
-            onRest={(rest_seconds) => onChange(updateExercise(draft, index, { rest_seconds }))}
-            onAddSet={() => onChange(addSet(draft, index))}
-            onRemoveSet={(s) => onChange(removeSet(draft, index, s))}
-            onSet={(s, changes) => onChange(updateSet(draft, index, s, changes))}
-          />
-        );
-      })}
+      <DragList
+        data={draft.exercises}
+        keyOf={(_exercise, index) => keys[index]!}
+        gap={Spacing.three}
+        onMove={(from, to) => onChange(moveExercise(draft, from, to))}
+        renderItem={(exercise, index) => {
+          const info = describeExercise(
+            exercise.exercise_id,
+            customExercises.get(exercise.exercise_id),
+          );
+          return (
+            <ExerciseCard
+              name={info.name}
+              tracking={info.tracking}
+              sets={exercise.sets}
+              restSeconds={exercise.rest_seconds}
+              units={units}
+              onRemove={() => onChange(removeExercise(draft, index))}
+              onRest={(rest_seconds) => onChange(updateExercise(draft, index, { rest_seconds }))}
+              onAddSet={() => onChange(addSet(draft, index))}
+              onRemoveSet={(s) => onChange(removeSet(draft, index, s))}
+              onSet={(s, changes) => onChange(updateSet(draft, index, s, changes))}
+            />
+          );
+        }}
+      />
 
       {draft.exercises.length < MAX_EXERCISES ? (
         <Button title="Add exercises" onPress={onAddExercises} />
@@ -149,7 +138,7 @@ export function RoutineEditor({
           {problem}
         </Label>
       ) : null}
-    </ScrollView>
+    </DragScroll>
   );
 }
 
@@ -159,7 +148,6 @@ function ExerciseCard({
   sets,
   restSeconds,
   units,
-  onReorder,
   onRemove,
   onRest,
   onAddSet,
@@ -171,8 +159,6 @@ function ExerciseCard({
   sets: RoutineSet[];
   restSeconds?: number;
   units: Props["units"];
-  /** Long-pressing the name opens the drag-to-reorder list. */
-  onReorder?: () => void;
   onRemove: () => void;
   onRest: (seconds: number | undefined) => void;
   onAddSet: () => void;
@@ -180,21 +166,66 @@ function ExerciseCard({
   onSet: (index: number, changes: Partial<RoutineSet>) => void;
 }) {
   const theme = useTheme();
+  const { collapsed, ref, handle } = useDragHandle();
   return (
     <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
-      <View style={styles.cardHeader}>
+      <View ref={ref} style={styles.cardHeader} collapsable={false}>
+        {collapsed ? <Icon name="drag_indicator" size={20} /> : null}
         <Pressable
           style={styles.flex}
-          onLongPress={onReorder}
-          accessibilityHint={onReorder ? "Long-press to reorder exercises" : undefined}
+          accessibilityHint="Hold and drag to move this exercise"
+          {...handle}
         >
-          <Label size="heading" style={{ color: theme.tint }}>
+          <Label
+            size="heading"
+            numberOfLines={collapsed ? 1 : undefined}
+            style={{ color: theme.tint }}
+          >
             {name}
           </Label>
         </Pressable>
-        <IconButton icon="close" a11y={`Remove ${name}`} onPress={onRemove} />
+        {collapsed ? null : <IconButton icon="close" a11y={`Remove ${name}`} onPress={onRemove} />}
       </View>
+      {collapsed ? null : (
+        <ExerciseBody
+          name={name}
+          tracking={tracking}
+          sets={sets}
+          restSeconds={restSeconds}
+          units={units}
+          onRest={onRest}
+          onAddSet={onAddSet}
+          onRemoveSet={onRemoveSet}
+          onSet={onSet}
+        />
+      )}
+    </View>
+  );
+}
 
+function ExerciseBody({
+  name,
+  tracking,
+  sets,
+  restSeconds,
+  units,
+  onRest,
+  onAddSet,
+  onRemoveSet,
+  onSet,
+}: {
+  name: string;
+  tracking: Tracking;
+  sets: RoutineSet[];
+  restSeconds?: number;
+  units: Props["units"];
+  onRest: (seconds: number | undefined) => void;
+  onAddSet: () => void;
+  onRemoveSet: (index: number) => void;
+  onSet: (index: number, changes: Partial<RoutineSet>) => void;
+}) {
+  return (
+    <>
       <View style={styles.restRow}>
         <Label tone="secondary" size="small">
           Rest
@@ -226,7 +257,7 @@ function ExerciseCard({
         />
       ))}
       {sets.length < MAX_SETS ? <Button title="Add set" tone="plain" onPress={onAddSet} /> : null}
-    </View>
+    </>
   );
 }
 

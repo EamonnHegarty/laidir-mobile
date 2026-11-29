@@ -8,8 +8,9 @@ import { useTheme } from "@/hooks/use-theme";
 export type ReorderItem = { key: string; name: string; detail?: string };
 
 /**
- * A compact list to drag into a new order (exercises in a session or a Workout). Hold a row, or
- * touch its ≡ handle, then drag.
+ * A compact list to drag into a new order: a Program's workouts, which sit two to a row on the
+ * Programs page and so can't be dragged in place. Hold a row, or touch its ≡ handle, then drag.
+ * (Exercises and Programs drag in place: see drag-list.tsx.)
  */
 export function ReorderList({
   items,
@@ -69,8 +70,6 @@ function ReorderRow({ item }: { item: ReorderItem }) {
     </Pressable>
   );
 }
-
-export const setCount = (n: number) => `${n} ${n === 1 ? "set" : "sets"}`;
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
