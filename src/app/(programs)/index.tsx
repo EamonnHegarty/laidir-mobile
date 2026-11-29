@@ -12,7 +12,7 @@ import {
 import { Card, DashedButton, IconAction, PageHeader, Pill, PillRow } from "@/components/glas";
 import { DragList, DragScroll, useDragHandle } from "@/components/drag-list";
 import { Icon } from "@/components/icon";
-import { ReorderList } from "@/components/reorder-list";
+import { SortableGrid } from "@/components/sortable-grid";
 import { Button, EmptyState, Label, Screen } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { describeExercise } from "@/data/catalogue";
@@ -37,7 +37,8 @@ type Group = { folder?: RoutineFolder; title: string; routines: Routine[] };
 
 /**
  * Programs, the home tab: resume or start a workout, then each Program as a collapsible group of
- * Workout cards, two to a row. Hold a Program's name and drag to move it up or down.
+ * Workout cards, two to a row. Hold a Program's name and drag to move it up or down; hold a
+ * workout card until it lifts and drag it to a new place in its Program.
  */
 export default function ProgramsScreen() {
   const router = useRouter();
@@ -49,12 +50,6 @@ export default function ProgramsScreen() {
   const mover = useMoveWorkout();
   const { refreshing, onRefresh } = useSyncRefresh();
   useSyncOnFocus();
-  // Long-press a workout card to drag that program's workouts into a new order.
-  const [reordering, setReordering] = useState<{
-    folderId?: string;
-    title: string;
-    routines: Routine[];
-  } | null>(null);
   // Programs in the order just dragged, shown until the database's order changes (to this one,
   // once saved, or anything a sync brings in). `base` is the saved order at the time of the drag.
   const [dragged, setDragged] = useState<{ ids: string[]; base: string } | null>(null);
@@ -123,32 +118,6 @@ export default function ProgramsScreen() {
       }
     />
   );
-  if (reordering) {
-    const move = (from: number, to: number) => {
-      const next = [...reordering.routines];
-      const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved!);
-      setReordering({ ...reordering, routines: next });
-      void repos.routines.reorder(
-        reordering.folderId,
-        next.map((r) => r.id),
-      );
-    };
-    return (
-      <Screen>
-        <PageHeader title={reordering.title} subtitle="Workout order" />
-        <ReorderList
-          items={reordering.routines.map((r) => ({
-            key: r.id,
-            name: r.name,
-            detail: `${r.exercises.length} ${r.exercises.length === 1 ? "exercise" : "exercises"}`,
-          }))}
-          onMove={move}
-          onDone={() => setReordering(null)}
-        />
-      </Screen>
-    );
-  }
   if (!query.data) return <Screen>{header}</Screen>;
   const { grouped, custom, lastDone, active, justFinished, settings } = query.data;
   const programs: Group[] = inOrder(grouped.folders, folderOrder).map((g) => ({
@@ -191,10 +160,15 @@ export default function ProgramsScreen() {
             No workouts in this program yet. Tap + to add one.
           </Label>
         ) : (
-          <View style={styles.grid}>
-            {group.routines.map((routine) => (
+          <SortableGrid
+            items={group.routines}
+            keyOf={(routine) => routine.id}
+            cellWidth={cardWidth}
+            gap={GAP}
+            minCellHeight={150}
+            onReorder={(ids) => void repos.routines.reorder(group.folder?.id, ids)}
+            renderItem={(routine) => (
               <WorkoutCard
-                key={routine.id}
                 routine={routine}
                 custom={custom}
                 lastDone={lastDone.get(routine.id)}
@@ -205,19 +179,9 @@ export default function ProgramsScreen() {
                 }
                 onStart={() => start(routine)}
                 onMore={() => setMenuFor(routine)}
-                onReorder={
-                  group.routines.length > 1
-                    ? () =>
-                        setReordering({
-                          folderId: group.folder?.id,
-                          title: group.title,
-                          routines: group.routines,
-                        })
-                    : undefined
-                }
               />
-            ))}
-          </View>
+            )}
+          />
         )}
       </GroupView>
     );
@@ -459,7 +423,6 @@ function WorkoutCard({
   onPress,
   onStart,
   onMore,
-  onReorder,
 }: {
   routine: Routine;
   custom: ReadonlyMap<string, Exercise>;
@@ -469,17 +432,16 @@ function WorkoutCard({
   onPress: () => void;
   onStart: () => void;
   onMore: () => void;
-  onReorder?: () => void;
 }) {
   const theme = useTheme();
   const count = routine.exercises.length;
   return (
     <Card
       onPress={onPress}
-      onLongPress={onReorder}
       accessibilityLabel={routine.name}
-      accessibilityHint={onReorder ? "Long-press to change the order of workouts" : undefined}
-      style={[styles.card, { width }]}
+      accessibilityHint="Hold, then drag to move it"
+      // Fills its grid slot, so every card in a Program is as tall as the tallest one.
+      style={[styles.card, { width, flex: 1 }]}
     >
       <View style={styles.cardTop}>
         <Label size="heading" numberOfLines={2} style={styles.flex}>
@@ -537,7 +499,6 @@ const styles = StyleSheet.create({
   groupTitle: { flex: 1, flexDirection: "row", alignItems: "center", gap: Spacing.one + 2 },
   shrink: { flexShrink: 1 },
   flex: { flex: 1 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: GAP },
   card: { minHeight: 150 },
   cardTop: { flexDirection: "row", alignItems: "flex-start", marginRight: -8, marginTop: -6 },
   lastDone: {

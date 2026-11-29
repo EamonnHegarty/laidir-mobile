@@ -48,8 +48,8 @@ flowchart TD
 
 - **Reordering:** hold an exercise's name and drag it (workout editor and during a workout); hold a Program's name
   to drag it up or down on Programs. Cards fold to their names while dragging
-  ([`drag-list.tsx`](src/components/drag-list.tsx)). A Program's workouts (two to a row) are reordered by
-  long-pressing a card.
+  ([`drag-list.tsx`](src/components/drag-list.tsx)). Hold a workout card until it lifts to drag it to a new place in
+  its Program; the other cards slide into the gaps ([`sortable-grid.tsx`](src/components/sortable-grid.tsx)).
 - **Rest timer:** a floating card or icon; the alert plays from a notification so it works with the screen locked.
 
 ## Stack
