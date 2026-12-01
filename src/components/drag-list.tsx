@@ -19,6 +19,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { Gesture } from "react-native-gesture-handler";
 import {
   NestedReorderableList,
   ScrollViewContainer,
@@ -103,6 +104,14 @@ export function DragScroll({
   );
 }
 
+/**
+ * The list's own finger tracking covers every card, sets and notes included. Left to itself it takes
+ * any small movement and starves the swipe-to-delete rows inside (they need a clear sideways drag).
+ * So it only takes over on an up-or-down movement and gives up on a sideways one, which the rows get.
+ * A drag whose first movement is sideways just drops the card back where it was.
+ */
+const DRAG_SLOP = 12;
+
 /** How long the library animates a dropped row into its slot (its default). */
 const SETTLE_MS = 200;
 
@@ -183,6 +192,11 @@ export function DragList<T>({
     refs.current.set(key, ref);
   }, []);
 
+  const panGesture = useMemo(
+    () => Gesture.Pan().activeOffsetY([-DRAG_SLOP, DRAG_SLOP]).failOffsetX([-DRAG_SLOP, DRAG_SLOP]),
+    [],
+  );
+
   const value = useMemo(
     () => ({ collapsed, count: data.length, hold, release, register, onMove }),
     [collapsed, data.length, hold, release, register, onMove],
@@ -201,6 +215,9 @@ export function DragList<T>({
     <ListCtx.Provider value={value}>
       <NestedReorderableList
         data={data as T[]}
+        // The library builds on Gesture.Pan() itself (it calls .onBegin etc. on this), but its
+        // types name Gesture Handler 3's new PanGesture, so the builder needs a cast.
+        panGesture={panGesture as never}
         keyExtractor={keyOf}
         onReorder={({ from, to }) => onMove(from, to)}
         onDragEnd={onDragEnd}

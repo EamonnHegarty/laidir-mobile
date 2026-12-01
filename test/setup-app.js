@@ -1,4 +1,7 @@
 /* global jest */
+// Gesture Handler's own Jest stubs for its native module (the drag list builds a pan gesture).
+require("react-native-gesture-handler/jestSetup");
+
 // Reanimated's native worklets runtime doesn't load in Jest. Tests get a plain ScrollView and
 // FlatList with the same API (dragging itself isn't unit tested).
 jest.mock("react-native-reorderable-list", () => {
