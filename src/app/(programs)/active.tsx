@@ -11,6 +11,9 @@ import type { Settings } from "@/data/settings";
 import type { LoggedSet } from "@/data/workouts";
 import { openExercisePicker } from "@/features/exercises/exercise-picker";
 import { restTimer } from "@/features/workout/rest-timer";
+import { describeExercise } from "@/data/catalogue";
+import { describeChanges, FinishSheet, type FinishChoice } from "@/features/workout/finish-sheet";
+import { planChanges, planFromSession, updatedPlan } from "@/features/workout/plan-changes";
 import { addExercises, cleanForFinish, summarise, withNotes } from "@/features/workout/session";
 import { SessionEditor } from "@/features/workout/session-editor";
 import { ElapsedTime, FinishButton, RestOverlay } from "@/features/workout/timers";
@@ -92,6 +95,8 @@ function ActiveSession({ initial }: { initial: Loaded }) {
   const [exercises, setExercises] = useState<WorkoutExercise[]>(workout.exercises);
   const [previous, setPrevious] = useState(initial.previous);
   const [exerciseRest, setExerciseRest] = useState(initial.exerciseRest);
+  // The Finish sheet, when finishing has a choice to make (see `finish`).
+  const [finishing, setFinishing] = useState<{ changes: string[]; unticked: number } | null>(null);
 
   const chooseRest = (ref: string, seconds: number | null) => {
     setExerciseRest((current) => {
@@ -161,30 +166,63 @@ function ActiveSession({ initial }: { initial: Loaded }) {
       );
       return;
     }
-    const done = async () => {
-      cancelPendingSave();
-      const final = { ...latest.current, exercises: cleanForFinish(latest.current.exercises) };
-      await repos.workouts.save(workout.id, final);
-      await repos.workouts.finish(workout.id);
-      restTimer.stop();
-      router.dismissAll();
-    };
     const left = summary.unfinishedSets;
+    // From a workout: ask only if its exercises, sets or order changed. Started empty: always ask,
+    // so it can be kept as a new workout.
+    const changes = routine ? planChanges(routine, latest.current.exercises) : [];
+    if (!routine || changes.length > 0) {
+      const nameOf = (ref: string) => describeExercise(ref, custom.get(ref)).name;
+      setFinishing({ changes: describeChanges(changes, nameOf), unticked: left });
+      return;
+    }
     if (left > 0) {
       Alert.alert(
         `${left} ${left === 1 ? "set" : "sets"} not completed`,
         "Finish anyway to end the workout without them, or go back to complete or edit them.",
         [
           { text: "Go back", style: "cancel" },
-          { text: "Finish anyway", onPress: () => void done() },
+          { text: "Finish anyway", onPress: () => void complete("keep") },
         ],
       );
       return;
     }
     Alert.alert("Finish workout?", `${summary.completedSets} sets done.`, [
       { text: "Keep going", style: "cancel" },
-      { text: "Finish", onPress: () => void done() },
+      { text: "Finish", onPress: () => void complete("keep") },
     ]);
+  };
+
+  /**
+   * Saves the session (ticked sets only) and ends it; then, per `choice`, updates the workout it
+   * came from to this session's shape, or makes a new workout from it and opens it for naming.
+   */
+  const complete = async (choice: FinishChoice) => {
+    cancelPendingSave();
+    const shape = latest.current.exercises;
+    const final = { ...latest.current, exercises: cleanForFinish(shape) };
+    await repos.workouts.save(workout.id, final);
+    await repos.workouts.finish(workout.id);
+    let created: string | undefined;
+    if (choice === "update" && routine) {
+      // Read it again: Claude or another phone may have changed it during the session.
+      const plan = (await repos.routines.get(routine.id)) ?? null;
+      if (plan) {
+        await repos.routines.update(plan.id, {
+          name: plan.name,
+          notes: plan.notes,
+          folder_id: plan.folder_id,
+          exercises: updatedPlan(plan, shape),
+        });
+      }
+    } else if (choice === "new") {
+      const exercises = planFromSession(final.exercises);
+      if (exercises.length > 0) {
+        created = (await repos.routines.create({ name: final.name, exercises })).id;
+      }
+    }
+    restTimer.stop();
+    router.dismissAll();
+    if (created) router.push({ pathname: "/routines/edit", params: { id: created } });
   };
 
   const discard = () =>
@@ -249,6 +287,16 @@ function ActiveSession({ initial }: { initial: Loaded }) {
         onWorkoutNotes={setNotes}
       />
       <RestTimerOverlay />
+      {finishing ? (
+        <FinishSheet
+          planName={routine?.name}
+          changes={finishing.changes}
+          unticked={finishing.unticked}
+          onChoose={(choice) => void complete(choice)}
+          onDiscard={discard}
+          onClose={() => setFinishing(null)}
+        />
+      ) : null}
     </Screen>
   );
 }
