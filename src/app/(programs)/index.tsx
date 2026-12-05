@@ -32,6 +32,8 @@ import { useTheme } from "@/hooks/use-theme";
 import { relativeDay } from "@/lib/relative-day";
 
 const GAP = Spacing.two;
+/** The collapse key of "Other workouts" (workouts outside any Program). */
+const UNFILED = "unfiled";
 
 type Group = { folder?: RoutineFolder; title: string; routines: Routine[] };
 
@@ -44,7 +46,8 @@ export default function ProgramsScreen() {
   const router = useRouter();
   const repos = useRepositories();
   const { width } = useWindowDimensions();
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  // Folded Programs as toggled on this visit; until the first toggle, what was saved last time.
+  const [toggled, setToggled] = useState<ReadonlySet<string> | null>(null);
   // The ⋯ menu of one workout card.
   const [menuFor, setMenuFor] = useState<Routine | null>(null);
   const mover = useMoveWorkout();
@@ -54,14 +57,17 @@ export default function ProgramsScreen() {
   // once saved, or anything a sync brings in). `base` is the saved order at the time of the drag.
   const [dragged, setDragged] = useState<{ ids: string[]; base: string } | null>(null);
   const query = useLiveQuery(async (r) => {
-    const [grouped, custom, lastDone, active, latest, settings] = await Promise.all([
-      r.routines.listGrouped(),
-      r.exercises.listAll(),
-      r.workouts.lastDoneByRoutine(),
-      r.workouts.getActive(),
-      r.workouts.listHistory({ limit: 1 }),
-      r.settings.get(),
-    ]);
+    const [grouped, custom, lastDone, active, latest, settings, savedCollapsed] = await Promise.all(
+      [
+        r.routines.listGrouped(),
+        r.exercises.listAll(),
+        r.workouts.lastDoneByRoutine(),
+        r.workouts.getActive(),
+        r.workouts.listHistory({ limit: 1 }),
+        r.settings.get(),
+        r.settings.collapsedPrograms(),
+      ],
+    );
     const done = latest[0];
     // "Workout saved" for a quarter of an hour after finishing.
     const justFinished =
@@ -75,6 +81,7 @@ export default function ProgramsScreen() {
       active,
       justFinished,
       settings,
+      savedCollapsed,
     };
   }, []);
 
@@ -87,13 +94,17 @@ export default function ProgramsScreen() {
     router.push({ pathname: "/routines/edit", params: folderId ? { folder: folderId } : {} });
   const newFolder = () => router.push("/routines/folder");
   const editFolder = (id: string) => router.push({ pathname: "/routines/folder", params: { id } });
-  const toggle = (key: string) =>
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const collapsed: ReadonlySet<string> = toggled ?? new Set(query.data?.savedCollapsed);
+  // Saves the folded set, keeping only Programs that still exist (and "unfiled").
+  const toggle = (key: string) => {
+    const next = new Set(collapsed);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setToggled(next);
+    const live = new Set(query.data?.grouped.folders.map((g) => g.folder.id));
+    live.add(UNFILED);
+    void repos.settings.setCollapsedPrograms([...next].filter((id) => live.has(id)));
+  };
   const confirmDelete = (routine: Routine) =>
     Alert.alert(`Delete ${routine.name}?`, "Sessions you logged from it stay in History.", [
       { text: "Cancel", style: "cancel" },
@@ -144,7 +155,7 @@ export default function ProgramsScreen() {
   };
 
   const renderGroup = (group: Group, drag?: DragHandle) => {
-    const key = group.folder?.id ?? "unfiled";
+    const key = group.folder?.id ?? UNFILED;
     const open = !collapsed.has(key);
     return (
       <GroupView

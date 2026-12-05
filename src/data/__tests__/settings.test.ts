@@ -3,6 +3,20 @@ import { profileFieldErrors } from "../test-support/contract-validator";
 import { setup } from "../test-support/setup";
 
 describe("settings", () => {
+  it("remembers which Programs are folded, on this device only", async () => {
+    const { db, repos } = await setup();
+    expect(await repos.settings.collapsedPrograms()).toEqual([]);
+    await repos.settings.setCollapsedPrograms(["folder-a", "unfiled", "folder-a"]);
+    expect(await repos.settings.collapsedPrograms()).toEqual(["folder-a", "unfiled"]);
+    await repos.settings.setCollapsedPrograms([]);
+    expect(await repos.settings.collapsedPrograms()).toEqual([]);
+    expect(await repos.settings.get()).toEqual(DEFAULT_SETTINGS);
+
+    // A device-only key, so it never becomes part of the synced Profile.
+    const keys = await db.all<{ key: string }>("SELECT key FROM settings");
+    expect(keys.map((k) => k.key)).toContain("local_programs_collapsed");
+  });
+
   it("starts with defaults and persists changes", async () => {
     const { repos } = await setup();
     expect(await repos.settings.get()).toEqual(DEFAULT_SETTINGS);

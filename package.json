@@ -78,5 +78,15 @@
     "openapi-typescript": "^7.13.0",
     "prettier": "^3.10.1",
     "typescript": "~6.0.3"
+  },
+  "expo": {
+    "install": {
+      "exclude": [
+        "expo",
+        "expo-file-system",
+        "expo-notifications",
+        "expo-router"
+      ]
+    }
   }
 }
