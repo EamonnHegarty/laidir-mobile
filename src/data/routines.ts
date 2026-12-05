@@ -37,6 +37,21 @@ async function nextSortOrder(db: Db, table: string, where: string, params: strin
   return (row?.max ?? 0) + SORT_GAP;
 }
 
+/**
+ * The name for a copy of `name`: "Push Day (1)", or the next free number. A name that already
+ * ends in " (n)" counts up from its base, so copying "Push Day (1)" gives "Push Day (2)". Kept
+ * within the 100-character limit by shortening the base.
+ */
+export function copyName(name: string, taken: Iterable<string>): string {
+  const base = name.trim().replace(/ \(\d+\)$/, "") || name.trim();
+  const names = new Set([...taken].map((n) => n.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const suffix = ` (${n})`;
+    const candidate = `${base.slice(0, 100 - suffix.length).trimEnd()}${suffix}`;
+    if (!names.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
 const nextRoutineSortOrder = (db: Db, folderId: string | undefined) =>
   folderId === undefined
     ? nextSortOrder(db, "routines", "folder_id IS NULL")
@@ -199,6 +214,50 @@ export function routinesRepo({ db, clock, newId }: Deps) {
         });
         await writeEntity(tx, doc);
         return doc;
+      });
+    },
+
+    /**
+     * Copies a workout (exercises, sets, targets, rest, notes) as "<name> (n)" into the same
+     * program, straight after the original.
+     */
+    async duplicate(id: string): Promise<Routine> {
+      return db.transaction(async (tx) => {
+        const original = await liveRoutine(tx, id);
+        const names = await tx.all<{ name: string }>(
+          `SELECT name FROM routines WHERE deleted_at IS NULL`,
+        );
+        const now = clock.now();
+        const copy: Routine = compact({
+          id: newId(),
+          type: "ROUTINE",
+          schema_version: SCHEMA_VERSION,
+          created_at: now,
+          updated_at: now,
+          deleted_at: null,
+          name: copyName(
+            original.name,
+            names.map((n) => n.name),
+          ),
+          notes: original.notes,
+          folder_id: original.folder_id,
+          sort_order: await nextRoutineSortOrder(tx, original.folder_id),
+          exercises: JSON.parse(JSON.stringify(original.exercises)) as RoutineExercise[],
+        });
+        await writeEntity(tx, copy);
+        // Then move it up to just after the original.
+        const group = parseDocs<Routine>(
+          await tx.all(
+            original.folder_id === undefined
+              ? `SELECT doc FROM routines WHERE deleted_at IS NULL AND folder_id IS NULL ${ORDER}`
+              : `SELECT doc FROM routines WHERE deleted_at IS NULL AND folder_id = ? ${ORDER}`,
+            original.folder_id === undefined ? [] : [original.folder_id],
+          ),
+        );
+        const ids = group.map((r) => r.id).filter((rid) => rid !== copy.id);
+        ids.splice(ids.indexOf(original.id) + 1, 0, copy.id);
+        await writeOrder(tx, group, ids);
+        return (await readEntity<Routine>(tx, "ROUTINE", copy.id)) ?? copy;
       });
     },
 
