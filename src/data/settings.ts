@@ -182,6 +182,19 @@ export function settingsRepo({ db, clock }: { db: Db; clock: Clock }) {
       await writeLocal(db, REST_TIMER_VIEW_KEY, view);
     },
 
+    /**
+     * Programs folded shut on the Programs tab: RoutineFolder ids, plus "unfiled" for the workouts
+     * outside any Program. Device-only; anything not listed (a new Program, say) shows open.
+     */
+    async collapsedPrograms(): Promise<string[]> {
+      const value = await readLocal(db, COLLAPSED_PROGRAMS_KEY);
+      return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+    },
+
+    async setCollapsedPrograms(ids: Iterable<string>): Promise<void> {
+      await writeLocal(db, COLLAPSED_PROGRAMS_KEY, [...new Set(ids)]);
+    },
+
     /** Whether the one-time "allow exact rest alerts" prompt has been shown. Device-only. */
     async exactAlarmAsked(): Promise<boolean> {
       return (await readLocal(db, EXACT_ALARM_ASKED_KEY)) === true;
@@ -230,6 +243,7 @@ const EXACT_ALARM_ASKED_KEY = "local_exact_alarm_asked";
 const RING_ON_SILENT_KEY = "local_rest_ring_on_silent";
 const REST_SOUND_KEY = "local_rest_sound";
 const REST_TIMER_VIEW_KEY = "local_rest_timer_view";
+const COLLAPSED_PROGRAMS_KEY = "local_programs_collapsed";
 
 export type RestTimerView = "card" | "icon";
 
