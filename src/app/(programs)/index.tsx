@@ -272,6 +272,11 @@ export default function ProgramsScreen() {
               onPress: () =>
                 router.push({ pathname: "/routines/edit", params: { id: menuFor.id } }),
             },
+            {
+              label: "Duplicate",
+              icon: "content_copy",
+              onPress: () => void repos.routines.duplicate(menuFor.id),
+            },
             { label: "Move to…", icon: "drive_file_move", onPress: () => mover.open(menuFor) },
             {
               label: "Delete",

@@ -1,4 +1,5 @@
 import type { RoutineExercise } from "../contract";
+import { copyName } from "../routines";
 import { NotFoundError } from "../store";
 import { storedProblems } from "../test-support/contract-validator";
 import { setup } from "../test-support/setup";
@@ -205,5 +206,52 @@ describe("reorder", () => {
     expect(folders[0]!.updated_at).toBe(ppl.updated_at);
     expect(folders[1]!.updated_at > fullBody.updated_at).toBe(true);
     expect(await storedProblems(db)).toEqual([]);
+  });
+});
+
+describe("duplicating a workout", () => {
+  it("names copies (1), (2)… counting up from the base name", () => {
+    expect(copyName("Push Day", [])).toBe("Push Day (1)");
+    expect(copyName("Push Day", ["Push Day", "push day (1)"])).toBe("Push Day (2)");
+    expect(copyName("Push Day (1)", ["Push Day", "Push Day (1)"])).toBe("Push Day (2)");
+    expect(copyName("x".repeat(100), [])).toBe(`${"x".repeat(96)} (1)`);
+  });
+
+  it("copies everything into the same program, straight after the original", async () => {
+    const { repos } = await setup();
+    const ppl = await repos.routines.createFolder("PPL");
+    const push = await repos.routines.create({
+      name: "Push",
+      notes: "Heavy week",
+      folder_id: ppl.id,
+      exercises: [bench],
+    });
+    await repos.routines.create({ name: "Pull", folder_id: ppl.id, exercises: [] });
+
+    const first = await repos.routines.duplicate(push.id);
+    const second = await repos.routines.duplicate(push.id);
+    expect(first).toMatchObject({ name: "Push (1)", notes: "Heavy week", folder_id: ppl.id });
+    expect(first.exercises).toEqual([bench]);
+    expect(first.id).not.toBe(push.id);
+    expect(second.name).toBe("Push (2)");
+
+    const grouped = await repos.routines.listGrouped();
+    expect(grouped.folders[0]!.routines.map((r) => r.name)).toEqual([
+      "Push",
+      "Push (2)",
+      "Push (1)",
+      "Pull",
+    ]);
+  });
+
+  it("keeps an unfiled workout unfiled", async () => {
+    const { repos } = await setup();
+    const solo = await repos.routines.create({ name: "Arms", exercises: [bench] });
+    const copy = await repos.routines.duplicate(solo.id);
+    expect(copy.folder_id).toBeUndefined();
+    expect((await repos.routines.listGrouped()).unfiled.map((r) => r.name)).toEqual([
+      "Arms",
+      "Arms (1)",
+    ]);
   });
 });
