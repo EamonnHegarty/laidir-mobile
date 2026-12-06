@@ -24,6 +24,35 @@ export function useNow(ms: number): number {
   return now;
 }
 
+/** The new layout's header title: the session's name over "34:12 · 5 of 18 sets". */
+export function WorkoutTitle({
+  name,
+  startedAt,
+  exercises,
+}: {
+  name: string;
+  startedAt: string;
+  exercises: readonly { sets: readonly { completed: boolean }[] }[];
+}) {
+  const now = useNow(1000);
+  const seconds = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000));
+  const total = exercises.reduce((n, e) => n + e.sets.length, 0);
+  const done = exercises.reduce((n, e) => n + e.sets.filter((s) => s.completed).length, 0);
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${name}, ${formatDuration(seconds)}, ${done} of ${total} sets done`}
+    >
+      <Label numberOfLines={1} style={styles.titleName}>
+        {name}
+      </Label>
+      <Label tone="secondary" size="small" style={styles.titleMeta}>
+        {formatDuration(seconds)} · {done} of {total} sets
+      </Label>
+    </View>
+  );
+}
+
 /** "12:34" since the workout started. */
 export function ElapsedTime({ startedAt }: { startedAt: string }) {
   const now = useNow(1000);
@@ -145,8 +174,11 @@ export function RestOverlay({ opensAs = "card" }: { opensAs?: RestTimerView }) {
   );
 }
 
-/** The filled "Finish" button in the workout's header. */
-export function FinishButton({ onPress }: { onPress: () => void }) {
+/**
+ * The "Finish" button in the workout's header: filled, or `outlined` (the new layout, until every
+ * set is ticked).
+ */
+export function FinishButton({ onPress, outlined }: { onPress: () => void; outlined?: boolean }) {
   const theme = useTheme();
   return (
     <Pressable
@@ -155,10 +187,15 @@ export function FinishButton({ onPress }: { onPress: () => void }) {
       hitSlop={8}
       style={({ pressed }) => [
         styles.finish,
-        { backgroundColor: theme.tint, opacity: pressed ? 0.7 : 1 },
+        outlined
+          ? { borderWidth: 1.5, borderColor: theme.border, opacity: pressed ? 0.7 : 1 }
+          : { backgroundColor: theme.tint, opacity: pressed ? 0.7 : 1 },
       ]}
     >
-      <Label size="small" style={[styles.finishText, { color: theme.onTint }]}>
+      <Label
+        size="small"
+        style={[styles.finishText, { color: outlined ? theme.text : theme.onTint }]}
+      >
         Finish
       </Label>
     </Pressable>
@@ -238,4 +275,6 @@ const styles = StyleSheet.create({
   pillText: { fontSize: 16, fontWeight: 700, fontVariant: ["tabular-nums"] },
   finish: { borderRadius: 10, paddingHorizontal: 16, paddingVertical: 8 },
   finishText: { fontWeight: 600 },
+  titleName: { fontWeight: 700, maxWidth: 220 },
+  titleMeta: { fontVariant: ["tabular-nums"] },
 });

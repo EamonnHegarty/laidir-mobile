@@ -19,14 +19,15 @@ import { describeExercise } from "@/data/catalogue";
 import type { Exercise, Routine, RoutineFolder, Timestamp, Workout } from "@/data/contract";
 import type { RoutineGroup } from "@/data/routines";
 import { useLiveQuery, useRepositories } from "@/data/database-provider";
-import { useMoveWorkout } from "@/features/routines/use-move-workout";
+import { useWorkoutMenu } from "@/features/routines/workout-menu";
+import { TrainScreen } from "@/features/train/train-screen";
+import { useNewLayout } from "@/hooks/use-new-layout";
 import { formatHours, formatTotalWeight } from "@/features/stats/format";
 import { nextUpByFolder } from "@/features/stats/model";
 import { summarise } from "@/features/workout/session";
 import { restTimer } from "@/features/workout/rest-timer";
 import { startSession } from "@/features/workout/start";
 import { ElapsedTime } from "@/features/workout/timers";
-import { ExerciseMenu } from "@/features/workout/exercise-menu";
 import { useSyncOnFocus, useSyncRefresh } from "@/sync/sync-provider";
 import { useTheme } from "@/hooks/use-theme";
 import { relativeDay } from "@/lib/relative-day";
@@ -42,23 +43,26 @@ type Group = { folder?: RoutineFolder; title: string; routines: Routine[] };
  * Workout cards, two to a row. Hold a Program's name and drag to move it up or down; hold a
  * workout card until it lifts and drag it to a new place in its Program.
  */
-export default function ProgramsScreen() {
+export default function HomeScreen() {
+  return useNewLayout() ? <TrainScreen /> : <ProgramsScreen />;
+}
+
+function ProgramsScreen() {
   const router = useRouter();
   const repos = useRepositories();
   const { width } = useWindowDimensions();
   // Folded Programs as toggled on this visit; until the first toggle, what was saved last time.
   const [toggled, setToggled] = useState<ReadonlySet<string> | null>(null);
   // The ⋯ menu of one workout card.
-  const [menuFor, setMenuFor] = useState<Routine | null>(null);
-  const mover = useMoveWorkout();
+  const menu = useWorkoutMenu();
   const { refreshing, onRefresh } = useSyncRefresh();
   useSyncOnFocus();
   // Programs in the order just dragged, shown until the database's order changes (to this one,
   // once saved, or anything a sync brings in). `base` is the saved order at the time of the drag.
   const [dragged, setDragged] = useState<{ ids: string[]; base: string } | null>(null);
   const query = useLiveQuery(async (r) => {
-    const [grouped, custom, lastDone, active, latest, settings, savedCollapsed] = await Promise.all(
-      [
+    const [grouped, custom, lastDone, active, latest, settings, savedCollapsed, pinned] =
+      await Promise.all([
         r.routines.listGrouped(),
         r.exercises.listAll(),
         r.workouts.lastDoneByRoutine(),
@@ -66,8 +70,8 @@ export default function ProgramsScreen() {
         r.workouts.listHistory({ limit: 1 }),
         r.settings.get(),
         r.settings.collapsedPrograms(),
-      ],
-    );
+        r.settings.pinnedWorkouts(),
+      ]);
     const done = latest[0];
     // "Workout saved" for a quarter of an hour after finishing.
     const justFinished =
@@ -82,6 +86,7 @@ export default function ProgramsScreen() {
       justFinished,
       settings,
       savedCollapsed,
+      pinned: new Set(pinned),
     };
   }, []);
 
@@ -105,15 +110,6 @@ export default function ProgramsScreen() {
     live.add(UNFILED);
     void repos.settings.setCollapsedPrograms([...next].filter((id) => live.has(id)));
   };
-  const confirmDelete = (routine: Routine) =>
-    Alert.alert(`Delete ${routine.name}?`, "Sessions you logged from it stay in History.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => void repos.routines.remove(routine.id),
-      },
-    ]);
   const showNewMenu = () =>
     Alert.alert("Create", undefined, [
       { text: "New program", onPress: newFolder },
@@ -130,7 +126,7 @@ export default function ProgramsScreen() {
     />
   );
   if (!query.data) return <Screen>{header}</Screen>;
-  const { grouped, custom, lastDone, active, justFinished, settings } = query.data;
+  const { grouped, custom, lastDone, active, justFinished, settings, pinned } = query.data;
   const programs: Group[] = inOrder(grouped.folders, folderOrder).map((g) => ({
     folder: g.folder,
     title: g.folder.name,
@@ -143,7 +139,7 @@ export default function ProgramsScreen() {
           routines: grouped.unfiled,
         }
       : null;
-  const nextUp = nextUpByFolder(grouped.folders, lastDone);
+  const nextUp = nextUpByFolder(grouped.folders, lastDone, pinned);
   const empty = programs.length === 0 && !unfiled;
   const cardWidth = (width - Spacing.three * 2 - GAP) / 2;
   const moveProgram = (from: number, to: number) => {
@@ -189,7 +185,7 @@ export default function ProgramsScreen() {
                   router.push({ pathname: "/routines/[id]", params: { id: routine.id } })
                 }
                 onStart={() => start(routine)}
-                onMore={() => setMenuFor(routine)}
+                onMore={() => menu.open(routine, pinned.has(routine.id))}
               />
             )}
           />
@@ -260,35 +256,7 @@ export default function ProgramsScreen() {
           </>
         )}
       </DragScroll>
-      {menuFor ? (
-        <ExerciseMenu
-          title={menuFor.name}
-          onClose={() => setMenuFor(null)}
-          actions={[
-            { label: "Start", icon: "play_arrow", onPress: () => start(menuFor) },
-            {
-              label: "Edit",
-              icon: "edit",
-              onPress: () =>
-                router.push({ pathname: "/routines/edit", params: { id: menuFor.id } }),
-            },
-            {
-              label: "Duplicate",
-              icon: "content_copy",
-              onPress: () => void repos.routines.duplicate(menuFor.id),
-            },
-            { label: "Move to…", icon: "drive_file_move", onPress: () => mover.open(menuFor) },
-            {
-              label: "Delete",
-              icon: "delete",
-              danger: true,
-              onPress: () => confirmDelete(menuFor),
-            },
-          ]}
-        />
-      ) : null}
-      {mover.sheet}
-      {mover.toast}
+      {menu.element}
     </Screen>
   );
 }
