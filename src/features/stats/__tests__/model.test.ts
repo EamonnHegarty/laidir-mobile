@@ -169,7 +169,7 @@ describe("e1rm and PRs", () => {
 describe("nextUpByFolder", () => {
   const folder = { routines: [{ id: "push" }, { id: "pull" }, { id: "legs" }] };
 
-  it("is the first never-done workout, else the one done longest ago", () => {
+  it("is the workout after the one done most recently, going round", () => {
     expect(nextUpByFolder([folder], new Map([["push", "2026-11-10"]]))).toEqual(new Set(["pull"]));
     expect(
       nextUpByFolder(
@@ -180,7 +180,27 @@ describe("nextUpByFolder", () => {
           ["legs", "2026-11-12"],
         ]),
       ),
-    ).toEqual(new Set(["pull"]));
+    ).toEqual(new Set(["push"]));
+  });
+
+  it("moves on past a skipped workout", () => {
+    const week = { routines: [{ id: "d1" }, { id: "d2" }, { id: "d3" }, { id: "d4" }] };
+    const done = new Map([
+      ["d1", "2026-11-30"],
+      ["d3", "2026-12-03"],
+    ]);
+    expect(nextUpByFolder([week], done)).toEqual(new Set(["d4"]));
+  });
+
+  it("leaves workouts outside the rotation (a daily one) out", () => {
+    const week = { routines: [{ id: "d1" }, { id: "d2" }, { id: "daily" }] };
+    const done = new Map([
+      ["d1", "2026-11-30"],
+      ["daily", "2026-12-06"],
+    ]);
+    // Counted in, the daily one sends the rotation back round to the start.
+    expect(nextUpByFolder([week], done)).toEqual(new Set(["d1"]));
+    expect(nextUpByFolder([week], done, new Set(["daily"]))).toEqual(new Set(["d2"]));
   });
 
   it("needs two workouts and some history", () => {
