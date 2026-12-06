@@ -299,24 +299,29 @@ export function prCountByWorkout(prs: readonly Pr[]): Map<string, number> {
 }
 
 /**
- * For each program's workouts, the one to do next: the first never done (in the program's order),
- * else the one done longest ago. Only for programs with two or more workouts, one of them done.
+ * For each program's workouts, the one to do next: the one after the workout done most recently,
+ * in the program's order, going round to the first after the last. Skipping one moves on (Day 1,
+ * then Day 3, points at Day 4). Workouts in `outside` (e.g. a daily one) aren't in the rotation.
+ * Only for programs with two or more workouts in rotation, one of them done.
  */
 export function nextUpByFolder(
   folders: readonly { routines: readonly { id: string }[] }[],
   lastDone: ReadonlyMap<string, string>,
+  outside: ReadonlySet<string> = new Set(),
 ): Set<string> {
   const next = new Set<string>();
-  for (const { routines } of folders) {
-    if (routines.length < 2 || !routines.some((r) => lastDone.has(r.id))) continue;
-    const never = routines.find((r) => !lastDone.has(r.id));
-    if (never) {
-      next.add(never.id);
-      continue;
-    }
-    let pick = routines[0]!;
-    for (const r of routines) if (lastDone.get(r.id)! < lastDone.get(pick.id)!) pick = r;
-    next.add(pick.id);
+  for (const { routines: all } of folders) {
+    const routines = all.filter((r) => !outside.has(r.id));
+    if (routines.length < 2) continue;
+    let latest = -1;
+    routines.forEach((r, i) => {
+      const done = lastDone.get(r.id);
+      if (done !== undefined && (latest < 0 || done > lastDone.get(routines[latest]!.id)!)) {
+        latest = i;
+      }
+    });
+    if (latest < 0) continue;
+    next.add(routines[(latest + 1) % routines.length]!.id);
   }
   return next;
 }

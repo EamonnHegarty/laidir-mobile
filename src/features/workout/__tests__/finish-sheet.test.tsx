@@ -8,9 +8,11 @@ function renderSheet(props: { planName?: string; changes?: string[]; unticked?: 
   const onClose = jest.fn();
   const view = render(
     <FinishSheet
+      name="Push Day"
       planName={props.planName}
       changes={props.changes ?? []}
       unticked={props.unticked ?? 0}
+      stats={{ time: "58:12", doneSets: 16, totalSets: 18, volume: "3.6t" }}
       onChoose={onChoose}
       onDiscard={onDiscard}
       onClose={onClose}
@@ -20,37 +22,54 @@ function renderSheet(props: { planName?: string; changes?: string[]; unticked?: 
 }
 
 describe("FinishSheet", () => {
-  it("lists what changed and updates the workout or keeps it", async () => {
+  it("lists what changed and updates the workout by default", async () => {
     const { view, onChoose, onClose } = renderSheet({
       planName: "Push Day",
       changes: ["Lateral raise: 3 → 2 sets", "Added Face pull"],
       unticked: 1,
     });
     await view;
-    expect(screen.getByText("You changed Push Day this time:")).toBeTruthy();
-    expect(screen.getByText("• Lateral raise: 3 → 2 sets")).toBeTruthy();
-    expect(screen.getByText("1 set not ticked won't be saved.")).toBeTruthy();
+    expect(screen.getByText("Different from the plan")).toBeTruthy();
+    expect(screen.getByText("Lateral raise: 3 → 2 sets")).toBeTruthy();
+    expect(screen.getByText("1 unticked set won't be saved")).toBeTruthy();
+    expect(screen.getByText("Next time Push Day starts like this")).toBeTruthy();
 
-    await fireEvent.press(screen.getByText("Save and update Push Day"));
+    await fireEvent.press(screen.getByText("Save workout"));
     expect(onChoose).toHaveBeenLastCalledWith("update");
-    await fireEvent.press(screen.getByText("Save, keep Push Day as it was"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the workout as it was when the switch is off", async () => {
+    const { view, onChoose } = renderSheet({ planName: "Push Day", changes: ["Added Dips"] });
+    await view;
+    await fireEvent.press(screen.getByRole("switch"));
+    expect(screen.getByText("Push Day stays as it was")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Save workout"));
     expect(onChoose).toHaveBeenLastCalledWith("keep");
-    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("has no switch when nothing changed", async () => {
+    const { view, onChoose } = renderSheet({ planName: "Push Day" });
+    await view;
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText("Different from the plan")).toBeNull();
+    await fireEvent.press(screen.getByText("Save workout"));
+    expect(onChoose).toHaveBeenLastCalledWith("keep");
   });
 
   it("offers a new workout when it started empty, plus discard and keep going", async () => {
     const { view, onChoose, onDiscard, onClose } = renderSheet({ unticked: 2 });
     await view;
-    expect(screen.queryByText(/You changed/)).toBeNull();
-    expect(screen.getByText("2 sets not ticked won't be saved.")).toBeTruthy();
+    expect(screen.getByText("2 unticked sets won't be saved")).toBeTruthy();
 
-    await fireEvent.press(screen.getByText("Save as a new workout"));
-    expect(onChoose).toHaveBeenLastCalledWith("new");
-    await fireEvent.press(screen.getByText("Save"));
+    await fireEvent.press(screen.getByText("Save workout"));
     expect(onChoose).toHaveBeenLastCalledWith("save");
+    await fireEvent.press(screen.getByRole("switch"));
+    await fireEvent.press(screen.getByText("Save workout"));
+    expect(onChoose).toHaveBeenLastCalledWith("new");
     await fireEvent.press(screen.getByText("Discard workout"));
     expect(onDiscard).toHaveBeenCalledTimes(1);
-    await fireEvent.press(screen.getByText("Keep going"));
+    await fireEvent.press(screen.getAllByLabelText("Keep going")[1]!);
     expect(onClose).toHaveBeenCalledTimes(4);
   });
 

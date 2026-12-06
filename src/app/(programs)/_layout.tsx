@@ -9,6 +9,7 @@ export default function ProgramsLayout() {
     <Stack>
       <Stack.Screen name="index" options={{ headerShown: false, title: "Programs" }} />
       <Stack.Screen name="active" options={{ title: "" }} />
+      <Stack.Screen name="complete" options={{ headerShown: false, title: "Workout complete" }} />
       <Stack.Screen
         name="pick-exercise"
         options={{ presentation: "modal", title: "Add exercises" }}
