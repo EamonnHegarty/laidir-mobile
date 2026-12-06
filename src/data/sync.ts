@@ -41,7 +41,6 @@ const DEVICE_PREFS = [
   "local_workout_reminder",
   "local_exact_alarm_asked",
   "local_rest_ring_on_silent",
-  "local_new_layout",
 ];
 const ENTITY_TABLES = Object.values(tables).map((t) => t.table);
 

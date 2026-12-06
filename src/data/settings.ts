@@ -196,20 +196,8 @@ export function settingsRepo({ db, clock }: { db: Db; clock: Clock }) {
     },
 
     /**
-     * The new layout preview (Train home, workout screen with progress and jump-to). Device-only,
-     * off by default; Settings → Preview turns it on and off.
-     */
-    async newLayout(): Promise<boolean> {
-      return (await readLocal(db, NEW_LAYOUT_KEY)) === true;
-    },
-
-    async setNewLayout(on: boolean): Promise<void> {
-      await writeLocal(db, NEW_LAYOUT_KEY, on);
-    },
-
-    /**
-     * Pinned workouts (Routine ids), e.g. a daily one: shown at the top of Train and left out of
-     * each Program's Next up rotation. Device-only.
+     * Workouts left out of Next up (Routine ids), e.g. a daily one, so doing it doesn't move each
+     * Program's rotation. Device-only.
      */
     async pinnedWorkouts(): Promise<string[]> {
       const value = await readLocal(db, PINNED_KEY);
@@ -221,16 +209,6 @@ export function settingsRepo({ db, clock }: { db: Db; clock: Clock }) {
       if (pinned) current.add(id);
       else current.delete(id);
       await writeLocal(db, PINNED_KEY, [...current]);
-    },
-
-    /** The Program Train shows (a RoutineFolder id), once picked. Device-only. */
-    async currentProgram(): Promise<string | undefined> {
-      const value = await readLocal(db, CURRENT_PROGRAM_KEY);
-      return typeof value === "string" ? value : undefined;
-    },
-
-    async setCurrentProgram(id: string): Promise<void> {
-      await writeLocal(db, CURRENT_PROGRAM_KEY, id);
     },
 
     /** Whether the one-time "allow exact rest alerts" prompt has been shown. Device-only. */
@@ -282,9 +260,7 @@ const RING_ON_SILENT_KEY = "local_rest_ring_on_silent";
 const REST_SOUND_KEY = "local_rest_sound";
 const REST_TIMER_VIEW_KEY = "local_rest_timer_view";
 const COLLAPSED_PROGRAMS_KEY = "local_programs_collapsed";
-const NEW_LAYOUT_KEY = "local_new_layout";
 const PINNED_KEY = "local_pinned_workouts";
-const CURRENT_PROGRAM_KEY = "local_current_program";
 
 export type RestTimerView = "card" | "icon";
 

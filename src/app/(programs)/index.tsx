@@ -20,8 +20,6 @@ import type { Exercise, Routine, RoutineFolder, Timestamp, Workout } from "@/dat
 import type { RoutineGroup } from "@/data/routines";
 import { useLiveQuery, useRepositories } from "@/data/database-provider";
 import { useWorkoutMenu } from "@/features/routines/workout-menu";
-import { TrainScreen } from "@/features/train/train-screen";
-import { useNewLayout } from "@/hooks/use-new-layout";
 import { formatHours, formatTotalWeight } from "@/features/stats/format";
 import { nextUpByFolder } from "@/features/stats/model";
 import { summarise } from "@/features/workout/session";
@@ -43,11 +41,7 @@ type Group = { folder?: RoutineFolder; title: string; routines: Routine[] };
  * Workout cards, two to a row. Hold a Program's name and drag to move it up or down; hold a
  * workout card until it lifts and drag it to a new place in its Program.
  */
-export default function HomeScreen() {
-  return useNewLayout() ? <TrainScreen /> : <ProgramsScreen />;
-}
-
-function ProgramsScreen() {
+export default function ProgramsScreen() {
   const router = useRouter();
   const repos = useRepositories();
   const { width } = useWindowDimensions();

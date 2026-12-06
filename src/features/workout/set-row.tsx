@@ -9,7 +9,6 @@ import { Label } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import type { Tracking, WorkoutSet } from "@/data/contract";
 import type { Settings } from "@/data/settings";
-import { useNewLayout } from "@/hooks/use-new-layout";
 import { useTheme } from "@/hooks/use-theme";
 import { durationInput, parseDecimal, parseWhole } from "@/lib/parse";
 import { displayNumber, kgToUnit, unitToKg } from "@/lib/units";
@@ -52,7 +51,6 @@ export function LogSetRow({
   onRemove: () => void;
 }) {
   const theme = useTheme();
-  const big = useNewLayout() ? styles.fieldBig : null;
   const label = String(number);
   const a11y = (what: string) => `${what}, set ${label}, ${exerciseName}`;
   const distanceInMetres = units.distance_unit === "km";
@@ -79,7 +77,7 @@ export function LogSetRow({
             }
             accessibilityLabel={a11y(`Weight in ${units.weight_unit}`)}
             keyboardType="decimal-pad"
-            style={[styles.field, big, { backgroundColor: theme.control }]}
+            style={[styles.field, { backgroundColor: theme.control }]}
           />
         );
       case "reps":
@@ -96,7 +94,7 @@ export function LogSetRow({
             placeholder={hint.reps === undefined ? "reps" : String(hint.reps)}
             accessibilityLabel={a11y("Reps")}
             keyboardType="number-pad"
-            style={[styles.field, big, { backgroundColor: theme.control }]}
+            style={[styles.field, { backgroundColor: theme.control }]}
           />
         );
       case "duration_s":
@@ -113,7 +111,7 @@ export function LogSetRow({
             }}
             placeholder={hint.duration_s === undefined ? "m:ss" : durationInput(hint.duration_s)}
             accessibilityLabel={a11y("Time")}
-            style={[styles.field, big, { backgroundColor: theme.control }]}
+            style={[styles.field, { backgroundColor: theme.control }]}
           />
         );
       case "distance_m":
@@ -140,7 +138,7 @@ export function LogSetRow({
             }
             accessibilityLabel={a11y(distanceInMetres ? "Distance in metres" : "Distance in miles")}
             keyboardType="decimal-pad"
-            style={[styles.field, big, { backgroundColor: theme.control }]}
+            style={[styles.field, { backgroundColor: theme.control }]}
           />
         );
     }
@@ -258,7 +256,6 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontVariant: ["tabular-nums"],
   },
-  fieldBig: { fontSize: 18, fontWeight: 600 },
   tickSpace: { width: 44 },
   tick: {
     width: 44,
