@@ -10,8 +10,8 @@ import { startSession } from "@/features/workout/start";
 import { useMoveWorkout } from "./use-move-workout";
 
 /**
- * The ⋯ menu of a workout card or row: Start, Edit, Pin / Unpin, Duplicate, Move to…, Delete.
- * `open(routine, pinned)` shows it; render `element` in the screen.
+ * The ⋯ menu of a workout card: Start, Edit, Leave out of / Include in Next up, Duplicate, Move to…,
+ * Delete. `open(routine, pinned)` shows it (`pinned` = left out of Next up); render `element`.
  */
 export function useWorkoutMenu() {
   const router = useRouter();
@@ -49,8 +49,8 @@ export function useWorkoutMenu() {
                 router.push({ pathname: "/routines/edit", params: { id: menuFor.routine.id } }),
             },
             {
-              label: menuFor.pinned ? "Unpin" : "Pin to the top",
-              icon: "push_pin",
+              label: menuFor.pinned ? "Include in Next up" : "Leave out of Next up",
+              icon: menuFor.pinned ? "playlist_add" : "playlist_remove",
               onPress: () => void repos.settings.setPinned(menuFor.routine.id, !menuFor.pinned),
             },
             {

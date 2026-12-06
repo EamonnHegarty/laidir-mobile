@@ -23,8 +23,7 @@ import { formatDuration } from "@/lib/units";
 import { planChanges, planFromSession, updatedPlan } from "@/features/workout/plan-changes";
 import { addExercises, cleanForFinish, summarise, withNotes } from "@/features/workout/session";
 import { SessionEditor } from "@/features/workout/session-editor";
-import { ElapsedTime, FinishButton, RestOverlay, WorkoutTitle } from "@/features/workout/timers";
-import { useNewLayout } from "@/hooks/use-new-layout";
+import { ElapsedTime, FinishButton, RestOverlay } from "@/features/workout/timers";
 
 type Loaded = {
   workout: Workout;
@@ -33,8 +32,6 @@ type Loaded = {
   settings: Settings;
   previous: Map<ExerciseRef, LoggedSet[]>;
   exerciseRest: Map<string, number>;
-  /** The note of the Program its workout is in, if any. */
-  programNote?: string;
 };
 
 /** The workout in progress. Every change is saved as you go, so it survives the app closing. */
@@ -54,9 +51,6 @@ export default function ActiveWorkoutScreen() {
       ),
       r.settings.exerciseRest(),
     ]);
-    const folder = routine?.folder_id
-      ? (await r.routines.listFolders()).find((f) => f.id === routine.folder_id)
-      : undefined;
     return {
       workout,
       routine,
@@ -64,7 +58,6 @@ export default function ActiveWorkoutScreen() {
       settings,
       previous,
       exerciseRest,
-      programNote: folder?.notes,
     };
   }, []);
 
@@ -104,7 +97,6 @@ function ActiveSession({ initial }: { initial: Loaded }) {
   const router = useRouter();
   const repos = useRepositories();
   const { workout, routine, custom, settings } = initial;
-  const newLayout = useNewLayout();
   const [name, setName] = useState(workout.name);
   const [notes, setNotes] = useState(workout.notes ?? "");
   const [exercises, setExercises] = useState<WorkoutExercise[]>(workout.exercises);
@@ -282,26 +274,8 @@ function ActiveSession({ initial }: { initial: Loaded }) {
       <Stack.Screen
         options={{
           title: "",
-          ...(newLayout
-            ? {
-                headerTitle: () => (
-                  <WorkoutTitle
-                    name={name.trim() ? name : workout.name}
-                    startedAt={workout.started_at}
-                    exercises={exercises}
-                  />
-                ),
-                headerRight: () => (
-                  <FinishButton
-                    onPress={finish}
-                    outlined={summarise(exercises).unfinishedSets > 0}
-                  />
-                ),
-              }
-            : {
-                headerLeft: () => <ElapsedTime startedAt={workout.started_at} />,
-                headerRight: () => <FinishButton onPress={finish} />,
-              }),
+          headerLeft: () => <ElapsedTime startedAt={workout.started_at} />,
+          headerRight: () => <FinishButton onPress={finish} />,
         }}
       />
       <SessionEditor
@@ -310,7 +284,6 @@ function ActiveSession({ initial }: { initial: Loaded }) {
         onName={setName}
         onExercises={setExercises}
         routine={routine}
-        programNote={initial.programNote}
         customExercises={custom}
         previous={previous}
         settings={settings}
