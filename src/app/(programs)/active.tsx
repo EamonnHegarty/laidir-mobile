@@ -12,7 +12,14 @@ import type { LoggedSet } from "@/data/workouts";
 import { openExercisePicker } from "@/features/exercises/exercise-picker";
 import { restTimer } from "@/features/workout/rest-timer";
 import { describeExercise } from "@/data/catalogue";
-import { describeChanges, FinishSheet, type FinishChoice } from "@/features/workout/finish-sheet";
+import {
+  describeChanges,
+  FinishSheet,
+  type FinishChoice,
+  type FinishStats,
+} from "@/features/workout/finish-sheet";
+import { formatTotalWeight } from "@/features/stats/format";
+import { formatDuration } from "@/lib/units";
 import { planChanges, planFromSession, updatedPlan } from "@/features/workout/plan-changes";
 import { addExercises, cleanForFinish, summarise, withNotes } from "@/features/workout/session";
 import { SessionEditor } from "@/features/workout/session-editor";
@@ -96,7 +103,11 @@ function ActiveSession({ initial }: { initial: Loaded }) {
   const [previous, setPrevious] = useState(initial.previous);
   const [exerciseRest, setExerciseRest] = useState(initial.exerciseRest);
   // The Finish sheet, when finishing has a choice to make (see `finish`).
-  const [finishing, setFinishing] = useState<{ changes: string[]; unticked: number } | null>(null);
+  const [finishing, setFinishing] = useState<{
+    changes: string[];
+    unticked: number;
+    stats: FinishStats;
+  } | null>(null);
 
   const chooseRest = (ref: string, seconds: number | null) => {
     setExerciseRest((current) => {
@@ -166,30 +177,24 @@ function ActiveSession({ initial }: { initial: Loaded }) {
       );
       return;
     }
-    const left = summary.unfinishedSets;
-    // From a workout: ask only if its exercises, sets or order changed. Started empty: always ask,
-    // so it can be kept as a new workout.
+    // Always the same sheet: it lists what changed from the workout (if anything) and, for an
+    // empty start, offers to keep it as a new workout.
     const changes = routine ? planChanges(routine, latest.current.exercises) : [];
-    if (!routine || changes.length > 0) {
-      const nameOf = (ref: string) => describeExercise(ref, custom.get(ref)).name;
-      setFinishing({ changes: describeChanges(changes, nameOf), unticked: left });
-      return;
-    }
-    if (left > 0) {
-      Alert.alert(
-        `${left} ${left === 1 ? "set" : "sets"} not completed`,
-        "Finish anyway to end the workout without them, or go back to complete or edit them.",
-        [
-          { text: "Go back", style: "cancel" },
-          { text: "Finish anyway", onPress: () => void complete("keep") },
-        ],
-      );
-      return;
-    }
-    Alert.alert("Finish workout?", `${summary.completedSets} sets done.`, [
-      { text: "Keep going", style: "cancel" },
-      { text: "Finish", onPress: () => void complete("keep") },
-    ]);
+    const nameOf = (ref: string) => describeExercise(ref, custom.get(ref)).name;
+    const seconds = (Date.now() - Date.parse(workout.started_at)) / 1000;
+    setFinishing({
+      changes: describeChanges(changes, nameOf),
+      unticked: summary.unfinishedSets,
+      stats: {
+        time: formatDuration(seconds),
+        doneSets: summary.completedSets,
+        totalSets: summary.completedSets + summary.unfinishedSets,
+        volume:
+          summary.volumeKg > 0
+            ? formatTotalWeight(summary.volumeKg, settings.weight_unit)
+            : undefined,
+      },
+    });
   };
 
   /**
@@ -221,8 +226,12 @@ function ActiveSession({ initial }: { initial: Loaded }) {
       }
     }
     restTimer.stop();
-    router.dismissAll();
-    if (created) router.push({ pathname: "/routines/edit", params: { id: created } });
+    // The Workout complete screen takes the place of this one; a new workout opens for naming
+    // from its Done button.
+    router.replace({
+      pathname: "/complete",
+      params: created ? { id: workout.id, created } : { id: workout.id },
+    });
   };
 
   const discard = () =>
@@ -289,9 +298,11 @@ function ActiveSession({ initial }: { initial: Loaded }) {
       <RestTimerOverlay />
       {finishing ? (
         <FinishSheet
+          name={name.trim() ? name : workout.name}
           planName={routine?.name}
           changes={finishing.changes}
           unticked={finishing.unticked}
+          stats={finishing.stats}
           onChoose={(choice) => void complete(choice)}
           onDiscard={discard}
           onClose={() => setFinishing(null)}
