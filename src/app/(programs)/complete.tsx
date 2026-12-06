@@ -40,15 +40,16 @@ export default function CompleteScreen() {
     async (r) => {
       const workout = await r.workouts.get(id);
       if (!workout) return { workout };
-      const [history, grouped, lastDone] = await Promise.all([
+      const [history, grouped, lastDone, pinned] = await Promise.all([
         r.workouts.listHistory({ limit: 60, before: workout.started_at }),
         r.routines.listGrouped(),
         r.workouts.lastDoneByRoutine(),
+        r.settings.pinnedWorkouts(),
       ]);
       const group = grouped.folders.find((g) =>
         g.routines.some((routine) => routine.id === workout.routine_id),
       );
-      const nextId = group ? [...nextUpByFolder([group], lastDone)][0] : undefined;
+      const nextId = group ? [...nextUpByFolder([group], lastDone, new Set(pinned))][0] : undefined;
       const next = nextId ? group?.routines.find((routine) => routine.id === nextId) : undefined;
       return { workout, previous: previousOfSameWorkout(workout, history), next };
     },

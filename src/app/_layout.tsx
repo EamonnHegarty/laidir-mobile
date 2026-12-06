@@ -10,6 +10,7 @@ import { DatabaseProvider, useLiveQuery } from "@/data/database-provider";
 import { WorkoutBackground } from "@/features/workout/background";
 import { SyncProvider } from "@/sync/sync-provider";
 import { AccentContext, useTheme } from "@/hooks/use-theme";
+import { NewLayoutContext, useNewLayout } from "@/hooks/use-new-layout";
 
 export default function RootLayout() {
   return (
@@ -33,7 +34,11 @@ export default function RootLayout() {
  */
 function AccentProvider({ children }: { children: React.ReactNode }) {
   const query = useLiveQuery(
-    async (r) => ({ accent: await r.settings.accent(), appearance: await r.settings.appearance() }),
+    async (r) => ({
+      accent: await r.settings.accent(),
+      appearance: await r.settings.appearance(),
+      newLayout: await r.settings.newLayout(),
+    }),
     [],
   );
   const appearance = query.data?.appearance;
@@ -45,12 +50,17 @@ function AccentProvider({ children }: { children: React.ReactNode }) {
       // Not available (tests): keep following the phone.
     }
   }, [appearance]);
-  return <AccentContext value={query.data?.accent ?? DEFAULT_ACCENT}>{children}</AccentContext>;
+  return (
+    <AccentContext value={query.data?.accent ?? DEFAULT_ACCENT}>
+      <NewLayoutContext value={query.data?.newLayout ?? false}>{children}</NewLayoutContext>
+    </AccentContext>
+  );
 }
 
 function ThemedTabs() {
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const colors = useTheme();
+  const newLayout = useNewLayout();
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
   // Stack headers, cards and back buttons pick these up.
   const navigationTheme = {
@@ -83,23 +93,45 @@ function ThemedTabs() {
           selected: { color: colors.tint },
         }}
       >
-        <NativeTabs.Trigger name="profile">
-          <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon md="person" />
-        </NativeTabs.Trigger>
+        {newLayout ? (
+          // New layout: the home tab ("Train") comes first.
+          <NativeTabs.Trigger name="(programs)">
+            <NativeTabs.Trigger.Label>Train</NativeTabs.Trigger.Label>
+            <NativeTabs.Trigger.Icon md="fitness_center" />
+          </NativeTabs.Trigger>
+        ) : (
+          <NativeTabs.Trigger name="profile">
+            <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
+            <NativeTabs.Trigger.Icon md="person" />
+          </NativeTabs.Trigger>
+        )}
         <NativeTabs.Trigger name="history">
           <NativeTabs.Trigger.Label>History</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon md="history" />
         </NativeTabs.Trigger>
-        {/* Programs is "/" (the (programs) group), so the app opens here. */}
-        <NativeTabs.Trigger name="(programs)">
-          <NativeTabs.Trigger.Label>Programs</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon md="list_alt" />
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="exercises">
-          <NativeTabs.Trigger.Label>Exercises</NativeTabs.Trigger.Label>
-          <NativeTabs.Trigger.Icon md="exercise" />
-        </NativeTabs.Trigger>
+        {newLayout ? (
+          <NativeTabs.Trigger name="exercises">
+            <NativeTabs.Trigger.Label>Exercises</NativeTabs.Trigger.Label>
+            <NativeTabs.Trigger.Icon md="exercise" />
+          </NativeTabs.Trigger>
+        ) : (
+          // Programs is "/" (the (programs) group), so the app opens here.
+          <NativeTabs.Trigger name="(programs)">
+            <NativeTabs.Trigger.Label>Programs</NativeTabs.Trigger.Label>
+            <NativeTabs.Trigger.Icon md="list_alt" />
+          </NativeTabs.Trigger>
+        )}
+        {newLayout ? (
+          <NativeTabs.Trigger name="profile">
+            <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
+            <NativeTabs.Trigger.Icon md="person" />
+          </NativeTabs.Trigger>
+        ) : (
+          <NativeTabs.Trigger name="exercises">
+            <NativeTabs.Trigger.Label>Exercises</NativeTabs.Trigger.Label>
+            <NativeTabs.Trigger.Icon md="exercise" />
+          </NativeTabs.Trigger>
+        )}
       </NativeTabs>
     </ThemeProvider>
   );

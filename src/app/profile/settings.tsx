@@ -20,6 +20,7 @@ import { ExactAlarmRow } from "@/features/settings/exact-alarm-row";
 import { playRestSound, REST_SOUND_LABELS } from "@/features/workout/rest-sound";
 import { formatDuration } from "@/lib/units";
 import { useSync } from "@/sync/sync-provider";
+import { useNewLayout } from "@/hooks/use-new-layout";
 
 import contract from "../../../contract.json";
 
@@ -38,6 +39,7 @@ const REST_ALERT_LABELS: Record<RestAlert, string> = {
 
 export default function SettingsScreen() {
   const repos = useRepositories();
+  const newLayout = useNewLayout();
   const [exporting, setExporting] = useState(false);
   const query = useLiveQuery(async (r) => {
     const [
@@ -281,6 +283,22 @@ export default function SettingsScreen() {
                 value={reminder}
                 onValueChange={(on) => void repos.settings.setWorkoutReminder(on)}
                 accessibilityLabel="Remind me about an unfinished workout"
+              />
+            }
+          />
+        </RowGroup>
+
+        <SectionHeader>Preview</SectionHeader>
+        <RowGroup style={styles.group}>
+          <Row
+            title="New layout"
+            subtitle="Train home first, pinned workouts, and a workout screen with progress and jump-to"
+            onPress={() => void repos.settings.setNewLayout(!newLayout)}
+            right={
+              <Switch
+                value={newLayout}
+                onValueChange={(on) => void repos.settings.setNewLayout(on)}
+                accessibilityLabel="New layout"
               />
             }
           />

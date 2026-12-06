@@ -73,6 +73,25 @@ type ListContext = {
 const ListCtx = createContext<ListContext | null>(null);
 const CellCtx = createContext<{ key: string; index: number } | null>(null);
 
+/**
+ * Inside a `DragScroll`: a function that scrolls the page so `target` sits near the top (`gap` px
+ * below it). For jump-to buttons.
+ */
+export function useScrollToView(gap = 8) {
+  const scroll = useContext(ScrollCtx);
+  return useCallback(
+    (target: RefObject<ViewRef | null>) => {
+      const view = target.current;
+      const content = scroll?.contentRef.current;
+      if (!view || !content) return;
+      view.measureLayout(content, (_x, y) => {
+        scroll.scrollRef.current?.scrollTo({ y: Math.max(0, y - gap), animated: true });
+      });
+    },
+    [scroll, gap],
+  );
+}
+
 /** The page's scroll view; a `DragList` inside it reorders in place. */
 export function DragScroll({
   children,
