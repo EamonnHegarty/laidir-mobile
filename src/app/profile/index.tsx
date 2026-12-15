@@ -50,7 +50,7 @@ const monthYear = new Intl.DateTimeFormat(undefined, { month: "short", year: "nu
 export default function ProfileScreen() {
   const router = useRouter();
   const stats = useStats();
-  const [range, setRange] = useState<Range>("3M");
+  const [range, setRange] = useState<Range>("1M");
   const [chosen, setChosen] = useState<ExerciseRef | undefined>();
 
   const data = stats.data;
